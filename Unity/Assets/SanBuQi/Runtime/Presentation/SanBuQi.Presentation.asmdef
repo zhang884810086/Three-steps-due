@@ -1,0 +1,5 @@
+{
+  "name": "SanBuQi.Presentation",
+  "references": ["SanBuQi.Core", "SanBuQi.Application", "Unity.InputSystem", "Unity.TextMeshPro", "Unity.ugui", "Unity.Newtonsoft.Json"],
+  "autoReferenced": false
+}

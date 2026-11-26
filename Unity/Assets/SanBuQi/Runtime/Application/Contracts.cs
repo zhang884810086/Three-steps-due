@@ -1,0 +1,97 @@
+using System;
+using System.Collections.Generic;
+using SanBuQi.Core;
+
+namespace SanBuQi.Application
+{
+    public enum SessionMode { Menu, Playing, Paused, Finished, Replay, ReplayFinished }
+
+    [Serializable]
+    public sealed class RunRecord
+    {
+        public int formatVersion = 1;
+        public string runId;
+        public GameState initial;
+        public GameState current;
+        public List<GameCommand> commands = new List<GameCommand>();
+        public string finalHash;
+        public RunRecord Copy() => new RunRecord {
+            formatVersion = formatVersion, runId = runId, initial = initial.Copy(), current = current.Copy(),
+            commands = new List<GameCommand>(commands), finalHash = finalHash
+        };
+        public void Validate()
+        {
+            if (formatVersion != 1 || string.IsNullOrWhiteSpace(runId) || commands == null || initial == null || current == null)
+                throw new System.IO.InvalidDataException("对局格式不兼容或数据不完整。");
+            StateAudit.Validate(initial);
+            StateAudit.Validate(current);
+            if (initial.steps != 0 || initial.dead || current.steps != commands.Count ||
+                StateAudit.Fingerprint(current) != finalHash)
+                throw new System.IO.InvalidDataException("对局校验失败。");
+            foreach (GameCommand command in commands)
+                if (command < GameCommand.Up || command > GameCommand.Settle)
+                    throw new System.IO.InvalidDataException("回放命令无效。");
+        }
+    }
+
+    [Serializable]
+    public sealed class ScoreEntry
+    {
+        public string runId;
+        public string mapId;
+        public string rulesVersion;
+        public int score;
+        public int steps;
+    }
+
+    [Serializable]
+    public sealed class PlayerProfile
+    {
+        public int formatVersion = 1;
+        public List<ScoreEntry> scores = new List<ScoreEntry>();
+        public int BestScore
+        {
+            get { int best = 0; foreach (ScoreEntry score in scores) best = Math.Max(best, score.score); return best; }
+        }
+        public void Record(string id, GameState state)
+        {
+            if (scores.Exists(score => score.runId == id)) return;
+            scores.Add(new ScoreEntry { runId = id, mapId = state.map.id, rulesVersion = state.rules.version,
+                score = state.score, steps = state.steps });
+            scores.Sort((a, b) => b.score.CompareTo(a.score));
+            if (scores.Count > 100) scores.RemoveRange(100, scores.Count - 100);
+        }
+    }
+
+    [Serializable]
+    public sealed class PlayerSettings
+    {
+        public int formatVersion = 1;
+        public float volume = 0.5f;
+        public float feedback = 0.5f;
+        public bool fullscreen;
+        public string uiTheme = "modern-flat";
+        public bool useSprites = true;
+        public string[] bindings = { "<Keyboard>/w", "<Keyboard>/s", "<Keyboard>/a", "<Keyboard>/d", "<Keyboard>/space" };
+    }
+
+    public interface IGameRepository
+    {
+        bool HasRun { get; }
+        bool HasReplay { get; }
+        string Notice { get; }
+        void SaveRun(RunRecord record);
+        RunRecord LoadRun();
+        void SaveReplay(RunRecord record);
+        RunRecord LoadReplay();
+        PlayerProfile LoadProfile();
+        void SaveProfile(PlayerProfile profile);
+    }
+
+    public interface IPlatformServices : IDisposable
+    {
+        string AccountId { get; }
+        bool OverlayActive { get; }
+        void Tick();
+    }
+}

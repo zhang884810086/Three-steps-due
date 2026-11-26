@@ -1,0 +1,18 @@
+{
+  "formatVersion": 1,
+  "enabledMapIds": [
+    "map-01",
+    "map-02",
+    "map-03",
+    "map-04",
+    "map-05",
+    "map-06",
+    "map-07",
+    "map-08",
+    "map-09",
+    "map-10",
+    "hard-maze",
+    "hard-segmented",
+    "hard-spiral"
+  ]
+}

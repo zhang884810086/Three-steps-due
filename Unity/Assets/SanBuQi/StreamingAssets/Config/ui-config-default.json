@@ -1,0 +1,55 @@
+{
+  "version": "1.0.0",
+  "components": {
+    "button": {
+      "height": 44,
+      "padding": 16,
+      "corner_radius": 8,
+      "font_size": 14,
+      "states": {
+        "normal": {
+          "background": "#2D7A91",
+          "text": "#E8EAEA"
+        },
+        "hover": {
+          "background": "#3A9ABC",
+          "text": "#E8EAEA"
+        },
+        "pressed": {
+          "background": "#1F5063",
+          "text": "#E8EAEA"
+        },
+        "disabled": {
+          "background": "#4F6769",
+          "text": "#778A8C"
+        }
+      }
+    },
+    "panel": {
+      "corner_radius": 12,
+      "border_width": 1,
+      "padding": 16,
+      "shadow": {
+        "blur": 8,
+        "offset_x": 0,
+        "offset_y": 2,
+        "opacity": 0.3
+      },
+      "background": "#1A2E33"
+    },
+    "input": {
+      "height": 40,
+      "padding": 12,
+      "corner_radius": 6,
+      "border_width": 2,
+      "font_size": 14,
+      "border_color": "#2D7A91",
+      "focus_color": "#61E9D0"
+    },
+    "slider": {
+      "track_height": 4,
+      "thumb_size": 24,
+      "corner_radius": 2
+    }
+  }
+}

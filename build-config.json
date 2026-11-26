@@ -1,0 +1,50 @@
+{
+  "platforms": {
+    "windows": {
+      "name": "Windows 本地版",
+      "target": "StandaloneWindows64",
+      "steam": false,
+      "outputPath": "Builds/Windows",
+      "executable": "SanBuQi.exe",
+      "enabled": true
+    },
+    "steam": {
+      "name": "Steam 版本",
+      "target": "StandaloneWindows64",
+      "steam": true,
+      "outputPath": "Builds/Steam",
+      "executable": "SanBuQi.exe",
+      "enabled": true,
+      "steamAppId": "NEED_REAL_APP_ID"
+    },
+    "macos": {
+      "name": "macOS 版本",
+      "target": "StandaloneOSX",
+      "steam": false,
+      "outputPath": "Builds/macOS",
+      "executable": "SanBuQi.app",
+      "enabled": false,
+      "note": "预留框架，未完整实现"
+    },
+    "linux": {
+      "name": "Linux 版本",
+      "target": "StandaloneLinux64",
+      "steam": false,
+      "outputPath": "Builds/Linux",
+      "executable": "SanBuQi",
+      "enabled": false,
+      "note": "预留框架，未完整实现"
+    }
+  },
+  "common": {
+    "scenesToBuild": [
+      "Assets/SanBuQi/Scenes/Boot.unity",
+      "Assets/SanBuQi/Scenes/Frontend.unity",
+      "Assets/SanBuQi/Scenes/Game.unity"
+    ],
+    "compressionFormat": "Default",
+    "scriptingBackend": "IL2CPP",
+    "optimizeForBrowser": false,
+    "stripEngineCode": true
+  }
+}

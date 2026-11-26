@@ -1,0 +1,537 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using NUnit.Framework;
+using SanBuQi.Application;
+using SanBuQi.Core;
+using SanBuQi.Infrastructure;
+
+namespace SanBuQi.Tests
+{
+    public sealed class GameTests
+    {
+        private string directory;
+        [SetUp] public void Setup() { directory = Path.Combine(Path.GetTempPath(), "SanBuQiTests-" + Guid.NewGuid().ToString("N")); }
+        [TearDown] public void Cleanup() { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        private static MapDefinition OpenMap(string id = "open")
+        {
+            var rows = new string[21]; for (int y = 0; y < 21; y++) rows[y] = new string('.', 21);
+            rows[10] = "..........S..........";
+            return new MapDefinition { id = id, name = id, rows = rows };
+        }
+        private static GameState State()
+        {
+            GameState state = GameEngine.CreateGame(OpenMap(), new Rules(), 42);
+            state.lights.Clear(); state.pending.Clear();
+            for (int i = 0; i < 8; i++) state.lights.Add(new Cell(i + 1, 1));
+            return state;
+        }
+        private static GameState Armed()
+        {
+            GameState state = State();
+            state.queue.AddRange(new[] { Direction.Up, Direction.Right, Direction.Left });
+            state.lastDirection = (int)Direction.Left; return state;
+        }
+        private GameSession Session(IGameRepository repository, ulong seed = 42)
+        {
+            var rules = new Rules();
+            return new GameSession(new MapCatalog(new[] { OpenMap("a"), OpenMap("b") }, rules), rules, repository, seed);
+        }
+
+        [Test] public void PcgMatchesReferenceVector()
+        {
+            var random = new Pcg32(42, 54);
+            Assert.AreEqual(0xa15c02b7u, random.Next()); Assert.AreEqual(0x7b47f409u, random.Next());
+        }
+        [Test] public void StraightLineFreezesDebt()
+        {
+            GameState state = State();
+            for (int i = 0; i < 5; i++) state = GameEngine.Step(state, GameCommand.Right).State;
+            Assert.AreEqual(new Cell(16, 11), state.position); Assert.AreEqual(1, state.queue.Count);
+            Assert.AreEqual(1, state.corners.Count); StateAudit.Validate(state);
+        }
+        [Test] public void FullTurnWalksBeforePush()
+        {
+            GameState state = Armed();
+            StepResult result = GameEngine.Step(state, GameCommand.Right);
+            Assert.AreEqual(new Cell(12, 12), result.State.position);
+            Assert.AreEqual(EventKind.Moved, result.Events[0].Kind); Assert.AreEqual(EventKind.Pushed, result.Events[1].Kind);
+            CollectionAssert.AreEqual(new[] { Direction.Right, Direction.Left, Direction.Right }, result.State.queue);
+            Assert.AreEqual(new Cell(11, 11), result.State.corners[0]);
+        }
+        [Test] public void AlignDoesNotRotateOrRecordCorner()
+        {
+            GameState state = Armed(); GameState next = GameEngine.Step(state, GameCommand.Up).State;
+            Assert.AreEqual(new Cell(11, 10), next.position); CollectionAssert.AreEqual(state.queue, next.queue);
+            Assert.AreEqual(0, next.corners.Count); Assert.AreEqual((int)Direction.Up, next.lastDirection);
+        }
+        [Test] public void AlignWinsWhenHeadEqualsTail()
+        {
+            GameState state = Armed(); state.queue = new List<Direction> { Direction.Up, Direction.Right, Direction.Up };
+            state.lastDirection = (int)Direction.Right;
+            Assert.IsTrue(GameEngine.Step(state, GameCommand.Up).Accepted);
+        }
+        [Test] public void InvalidTailDoesNotRefreshOrConsumeRandom()
+        {
+            GameState state = Armed(); state.lastDirection = (int)Direction.Up;
+            state.lights.RemoveAt(0); state.pending.Add(0);
+            string before = StateAudit.Fingerprint(state);
+            StepResult result = GameEngine.Step(state, GameCommand.Left);
+            Assert.IsFalse(result.Accepted); Assert.AreEqual(before, StateAudit.Fingerprint(result.State));
+            Assert.AreEqual(before, StateAudit.Fingerprint(state));
+        }
+        [Test] public void StepDoesNotMutateInputOrShareCollections()
+        {
+            GameState state = State(); string before = StateAudit.Fingerprint(state);
+            GameState after = GameEngine.Step(state, GameCommand.Right).State;
+            after.map.rows[0] = new string('#', 21); after.rules.initialHealth = 10; after.lights.Clear();
+            Assert.AreEqual(before, StateAudit.Fingerprint(state));
+        }
+        [Test] public void FatalWalkCancelsPushAndPreservesDirection()
+        {
+            GameState state = Armed(); state.position = new Cell(21, 11); state.health = 1;
+            GameState after = GameEngine.Step(state, GameCommand.Right).State;
+            Assert.IsTrue(after.dead); Assert.AreEqual(3, after.queue.Count); Assert.AreEqual(0, after.timeMs);
+            Assert.AreEqual(state.lastDirection, after.lastDirection); Assert.AreEqual(1, after.steps);
+        }
+        [Test] public void FatalPushRemovesOnlyHead()
+        {
+            GameState state = Armed(); state.position = new Cell(11, 21); state.health = 1;
+            GameState after = GameEngine.Step(state, GameCommand.Right).State;
+            Assert.IsTrue(after.dead); Assert.AreEqual(new Cell(12, 21), after.position);
+            CollectionAssert.AreEqual(new[] { Direction.Right, Direction.Left }, after.queue);
+            Assert.AreEqual(0, after.corners.Count);
+        }
+        [Test] public void WallDamagePointsAtTheBlockedCell()
+        {
+            GameState state = State();
+            state.position = new Cell(21, 11);
+            StepResult result = GameEngine.Step(state, GameCommand.Right);
+            GameEvent hit = result.Events[0];
+            Assert.AreEqual(EventKind.Damaged, hit.Kind);
+            Assert.AreEqual(new Cell(21, 11), hit.From);
+            Assert.AreEqual(new Cell(22, 11), hit.To);
+        }
+        [Test] public void HungerDamageStaysOnTheSameCell()
+        {
+            GameState state = State();
+            state.hunger = 29;
+            StepResult result = GameEngine.Step(state, GameCommand.Right);
+            GameEvent hit = null;
+            foreach (GameEvent entry in result.Events)
+                if (entry.Kind == EventKind.Damaged) hit = entry;
+            Assert.AreEqual(result.State.position, hit.From);
+            Assert.AreEqual(hit.From, hit.To);
+        }
+        [Test] public void BothSegmentsCanDamage()
+        {
+            GameState state = Armed(); state.position = new Cell(21, 21);
+            Assert.AreEqual(3, GameEngine.Step(state, GameCommand.Right).State.health);
+        }
+        [Test] public void HungerDoesNotResetCombo()
+        {
+            GameState state = State(); state.hunger = 29; state.combo = state.collected = state.score = 2;
+            GameState after = GameEngine.Step(state, GameCommand.Right).State;
+            Assert.AreEqual(4, after.health); Assert.AreEqual(2, after.combo); Assert.AreEqual(0, after.hunger);
+        }
+        [Test] public void CollisionAndHungerCanBothDamage()
+        {
+            GameState state = State(); state.position = new Cell(21, 11); state.hunger = 29;
+            Assert.AreEqual(3, GameEngine.Step(state, GameCommand.Right).State.health);
+        }
+        [Test] public void SettleCostsScoreAndKeepsCornersWithoutRefreshing()
+        {
+            GameState state = Armed(); state.corners.Add(state.position); state.score = state.collected = 5;
+            state.lights.RemoveAt(0); state.pending.Add(0);
+            GameState after = GameEngine.Step(state, GameCommand.Settle).State;
+            Assert.AreEqual(0, after.score); Assert.AreEqual(0, after.queue.Count); Assert.AreEqual(-1, after.lastDirection);
+            Assert.AreEqual(1, after.corners.Count); Assert.AreEqual(1, after.pending.Count); Assert.AreEqual(400, after.timeMs);
+            Assert.IsFalse(GameEngine.Step(after, GameCommand.Settle).Accepted);
+        }
+        [Test] public void TwoCollectionsAwardBonusAndGrowLimitAtEnd()
+        {
+            GameState state = Armed(); state.collected = state.score = 9; state.combo = 4;
+            state.lights[0] = new Cell(12, 11); state.lights[1] = new Cell(12, 12);
+            GameState after = GameEngine.Step(state, GameCommand.Right).State;
+            Assert.AreEqual(11, after.collected); Assert.AreEqual(12, after.score); Assert.AreEqual(6, after.combo);
+            Assert.AreEqual(4, after.limit); Assert.AreEqual(3, after.queue.Count); Assert.AreEqual(2, after.pending.Count);
+            StateAudit.Validate(after);
+        }
+        [TestCase(19)] [TestCase(39)] [TestCase(59)]
+        public void TwentiethAndLaterLightsUseFastRefresh(int collected)
+        {
+            GameState state = State(); state.collected = state.score = collected; state.lights[0] = new Cell(12, 11);
+            GameState after = GameEngine.Step(state, GameCommand.Right).State;
+            Assert.AreEqual(300, after.pending[0]); Assert.LessOrEqual(after.limit, 6);
+        }
+        [Test] public void DueLightsStayUniqueAndPreserveTotal()
+        {
+            GameState state = State(); state.lights.Clear();
+            for (int i = 0; i < 8; i++) state.pending.Add(0);
+            GameState after = GameEngine.Step(state, GameCommand.Right).State;
+            StateAudit.Validate(after); Assert.AreEqual(8, after.lights.Count + after.pending.Count);
+        }
+        [Test] public void DeadGameRejectsFurtherCommands()
+        {
+            GameState state = State(); state.health = 0; state.dead = true;
+            Assert.IsFalse(GameEngine.Step(state, GameCommand.Right).Accepted);
+        }
+        [Test] public void EmptyCatalogFailsClearly() => Assert.Throws<ArgumentException>(() => new MapCatalog(Array.Empty<MapDefinition>(), new Rules()));
+        [Test] public void DuplicateIdsAreRejected() => Assert.Throws<ArgumentException>(() => new MapCatalog(new[] { OpenMap(), OpenMap() }, new Rules()));
+        [Test] public void RandomCatalogOnlyChoosesEnabledMapsAndAllowsRepeats()
+        {
+            var random = new Pcg32(7, 11); var catalog = new MapCatalog(new[] { OpenMap("a"), OpenMap("b") }, new Rules());
+            var counts = new Dictionary<string, int> { ["a"] = 0, ["b"] = 0 };
+            bool repeated = false; string previous = "";
+            for (int i = 0; i < 1000; i++) { string id = catalog.Select(ref random).id; counts[id]++; repeated |= id == previous; previous = id; }
+            Assert.IsTrue(repeated); Assert.That(counts["a"], Is.InRange(400, 600)); Assert.That(counts["b"], Is.InRange(400, 600));
+        }
+        [Test] public void OfficialMapsPassValidationAndRandomSequences()
+        {
+            string root = Path.Combine(UnityEngine.Application.dataPath, "SanBuQi/Content");
+            ContentLoader.Load(root, out Rules rules);
+            foreach (string path in Directory.GetFiles(Path.Combine(root, "Maps"), "*.json"))
+            {
+                MapDefinition map = ContentLoader.Read<MapDefinition>(path); MapValidator.Validate(map, rules.lightCount, true);
+                for (ulong seed = 0; seed < 20; seed++)
+                {
+                    GameState state = GameEngine.CreateGame(map, rules, seed);
+                    var random = new Pcg32(seed, 13);
+                    for (int step = 0; step < 400 && !state.dead; step++)
+                    {
+                        state = GameEngine.Step(state, (GameCommand)random.NextInt(5)).State; StateAudit.Validate(state);
+                    }
+                }
+            }
+        }
+        [Test] public void CorruptPrimaryRecoversBackupAndPreservesItOnNextSave()
+        {
+            var store = new AtomicJsonStore(directory);
+            store.Save("value.json", 1, value => Assert.Greater(value, 0));
+            store.Save("value.json", 2, value => Assert.Greater(value, 0));
+            File.WriteAllText(Path.Combine(directory, "value.json"), "broken");
+            Assert.AreEqual(1, store.Load<int>("value.json", value => Assert.Greater(value, 0)));
+            store.Save("value.json", 3, value => Assert.Greater(value, 0));
+            File.WriteAllText(Path.Combine(directory, "value.json"), "broken again");
+            Assert.AreEqual(1, store.Load<int>("value.json", value => Assert.Greater(value, 0)));
+        }
+        [Test] public void SlideMovesOneExtraCellAndStopsAtAWall()
+        {
+            GameState state = GameEngine.CreateGame(OpenMap(), new Rules(), 1);
+            state.lights.Clear(); state.pending.Clear();
+            Paint(state, 12, 11, '~');
+            Assert.AreEqual(new Cell(13, 11), GameEngine.Step(state, GameCommand.Right).State.position);
+
+            state = GameEngine.CreateGame(OpenMap(), new Rules { initialHealth = 5 }, 1);
+            state.lights.Clear(); state.pending.Clear();
+            Paint(state, 21, 11, '~');
+            state.position = new Cell(20, 11);
+            GameState hit = GameEngine.Step(state, GameCommand.Right).State;
+            Assert.AreEqual(new Cell(21, 11), hit.position);
+            Assert.AreEqual(4, hit.health);
+        }
+        [Test] public void SlidesMoveEachGameButKeepCountAndSpecials()
+        {
+            var rows = new string[21];
+            for (int y = 0; y < 21; y++) rows[y] = new string('.', 21);
+            rows[4] = "....~...............x";
+            rows[10] = ".....~....S....o.....";
+            rows[16] = "~....................";
+            var map = new MapDefinition { id = "slides", name = "滑格", rows = rows };
+            string authored = string.Join("\n", map.rows);
+            GameState first = GameEngine.CreateGame(map, new Rules(), 11);
+            GameState again = GameEngine.CreateGame(map, new Rules(), 11);
+            Assert.AreEqual(string.Join("\n", first.map.rows), string.Join("\n", again.map.rows));
+            Assert.AreEqual(authored, string.Join("\n", map.rows));
+            Assert.AreEqual(3, CountChar(first, '~'));
+            Assert.AreEqual('S', first.map.rows[10][10]);
+            Assert.AreEqual('o', first.map.rows[10][15]);
+            Assert.AreEqual('x', first.map.rows[4][20]);
+            bool moved = false;
+            for (ulong seed = 12; seed < 24 && !moved; seed++)
+                moved = string.Join("\n", GameEngine.CreateGame(map, new Rules(), seed).map.rows) != string.Join("\n", first.map.rows);
+            Assert.IsTrue(moved);
+            StateAudit.Validate(first);
+        }
+        [Test] public void OpenGroundKeepsUniformLightPlacement()
+        {
+            MapDefinition map = OpenMap();
+            GameState state = GameEngine.CreateGame(map, new Rules { lightCount = 1 }, 42);
+            var candidates = new List<Cell>();
+            for (int y = 1; y <= map.Height; y++)
+                for (int x = 1; x <= map.Width; x++)
+                {
+                    var cell = new Cell(x, y);
+                    if (map.IsOpen(cell) && cell != map.start) candidates.Add(cell);
+                }
+            var random = new Pcg32(42, 54);
+            Assert.AreEqual(candidates[random.NextInt(candidates.Count)], state.lights[0]);
+        }
+        [Test] public void NarrowCellsAreTwiceAsLikelyToReceiveALight()
+        {
+            var rows = new[] {
+                "###########",
+                "#.........#",
+                "#....S....#",
+                "#.........#",
+                "#####.#####",
+                "#####.#####",
+                "#####.#####",
+                "#####.#####",
+                "#####.#####",
+                "###########"
+            };
+            var map = new MapDefinition { id = "mix", name = "宽窄", rows = rows, start = new Cell(6, 3) };
+            var narrow = new Cell(6, 8);
+            var open = new Cell(6, 2);
+            Assert.AreEqual(2, GameEngine.LightWeight(map, narrow));
+            Assert.AreEqual(1, GameEngine.LightWeight(map, open));
+            var rules = new Rules { lightCount = 1 };
+            int narrowHits = 0, openHits = 0;
+            for (ulong seed = 0; seed < 8000; seed++)
+            {
+                Cell light = GameEngine.CreateGame(map, rules, seed).lights[0];
+                if (light == narrow) narrowHits++;
+                else if (light == open) openHits++;
+            }
+            Assert.Greater(openHits, 0);
+            Assert.That((double)narrowHits / openHits, Is.InRange(1.6, 2.5));
+        }
+        private static void Paint(GameState state, int x, int y, char tile)
+        {
+            char[] row = state.map.rows[y - 1].ToCharArray();
+            row[x - 1] = tile;
+            state.map.rows[y - 1] = new string(row);
+        }
+        private static int CountChar(GameState state, char tile)
+        {
+            int count = 0;
+            foreach (string row in state.map.rows)
+                foreach (char cell in row) if (cell == tile) count++;
+            return count;
+        }
+        [Test] public void UntouchedLightMovesAfterTenSteps()
+        {
+            var rows = new[] { "#####", "#S..#", "#####" };
+            var rules = new Rules { lightStay = 10, lightCount = 1, initialHealth = 20 };
+            var map = new MapDefinition { id = "lane", name = "窄道", rows = rows, start = new Cell(2, 2) };
+            GameState state = GameEngine.CreateGame(map, rules, 3);
+            Cell light = state.lights[0];
+            for (int i = 0; i < 9; i++) state = GameEngine.Step(state, GameCommand.Up).State;
+            Assert.AreEqual(light, state.lights[0]);
+            Assert.AreEqual(9, state.lightAge[0]);
+            state = GameEngine.Step(state, GameCommand.Up).State;
+            Assert.AreEqual(0, state.lightAge[0]);
+            Assert.AreEqual(1, state.lights.Count);
+            Assert.AreNotEqual(state.position, state.lights[0]);
+            StateAudit.Validate(state);
+        }
+        [Test] public void HardDualRowFollowsTheRecordedRow()
+        {
+            var rules = new Rules {
+                dualRow = 1, initialLimit = 2, maximumLimit = 2, lightCount = 1,
+                initialHealth = 8, hungerSteps = 40
+            };
+            GameState state = GameEngine.CreateGame(OpenMap(), rules, 5);
+            state = GameEngine.Step(state, GameCommand.Right).State;
+            Assert.AreEqual(1, state.queue.Count);
+            Assert.AreEqual(1, state.secondQueue.Count);
+            Assert.AreEqual(Direction.Right, state.queue[0]);
+            ulong random = state.randomState;
+            Direction firstExtra = state.secondQueue[0];
+            state = GameEngine.Step(state, GameCommand.Right).State;
+            Assert.AreEqual(1, state.secondQueue.Count);
+            Assert.AreEqual(firstExtra, state.secondQueue[0]);
+            Assert.AreEqual(random, state.randomState);
+            state = GameEngine.Step(state, GameCommand.Up).State;
+            Assert.AreEqual(2, state.queue.Count);
+            Assert.AreEqual(2, state.secondQueue.Count);
+            Assert.AreNotEqual(firstExtra, state.secondQueue[1]);
+            StateAudit.Validate(state);
+
+            GameState blocked = state.Copy();
+            blocked.lastDirection = (int)Direction.Right;
+            string blockedHash = StateAudit.Fingerprint(blocked);
+            Assert.IsFalse(GameEngine.Step(blocked, GameCommand.Up).Accepted);
+            Assert.AreEqual(blockedHash, StateAudit.Fingerprint(blocked));
+
+            state = GameEngine.Step(state, GameCommand.Left).State;
+            Assert.AreEqual(2, state.queue.Count);
+            Assert.AreEqual(2, state.secondQueue.Count);
+            Assert.AreNotEqual(state.secondQueue[0], state.secondQueue[1]);
+            StateAudit.Validate(state);
+
+            GameState edge = GameEngine.CreateGame(OpenMap(), rules, 9);
+            edge.position = new Cell(21, 11);
+            edge.health = 1;
+            edge.queue.Clear(); edge.secondQueue.Clear();
+            edge.queue.Add(Direction.Up); edge.secondQueue.Add(Direction.Left);
+            edge.lastDirection = (int)Direction.Up;
+            GameState crashed = GameEngine.Step(edge, GameCommand.Right).State;
+            Assert.IsTrue(crashed.dead);
+            Assert.AreEqual(1, crashed.queue.Count);
+            Assert.AreEqual(Direction.Left, crashed.secondQueue[0]);
+
+            GameState easy = GameEngine.Step(GameEngine.CreateGame(OpenMap(), new Rules(), 3), GameCommand.Right).State;
+            Assert.AreEqual(0, easy.secondQueue.Count);
+            StateAudit.Validate(easy);
+        }
+        [Test] public void ConditionalLightIsEatenOnlyAlongItsArrow()
+        {
+            GameState state = State();
+            state.queue.Add(Direction.Left);
+            state.lastDirection = (int)Direction.Down;
+            char[] row = state.map.rows[10].ToCharArray();
+            row[11] = 'o';
+            state.map.rows[10] = new string(row);
+            state.position = new Cell(12, 10);
+            GameState missed = GameEngine.Step(state, GameCommand.Down).State;
+            Assert.AreEqual(new Cell(12, 11), missed.position);
+            Assert.AreEqual('o', missed.map.rows[10][11]);
+            Assert.AreEqual(0, missed.collected);
+
+            state.position = new Cell(11, 11);
+            state.lastDirection = (int)Direction.Right;
+            GameState eaten = GameEngine.Step(state, GameCommand.Right).State;
+            Assert.AreEqual('.', eaten.map.rows[10][11]);
+            Assert.AreEqual(1, eaten.collected);
+            Assert.AreEqual(1, eaten.score);
+            Assert.AreEqual(0, eaten.hunger);
+            Assert.AreEqual(8, eaten.lights.Count + eaten.pending.Count);
+            StateAudit.Validate(eaten);
+
+            char[] lie = state.map.rows[10].ToCharArray();
+            lie[11] = 'x';
+            state.map.rows[10] = new string(lie);
+            Direction shown = GameEngine.ShownHint(false, new Cell(12, 11), Direction.Right);
+            Assert.AreNotEqual(Direction.Right, shown);
+            GameState ignored = GameEngine.Step(state, GameCommand.Right).State;
+            Assert.AreEqual('x', ignored.map.rows[10][11]);
+            state.position = GameEngine.Offset(new Cell(12, 11), GameEngine.Opposite(shown));
+            state.lastDirection = (int)shown;
+            GameState believed = GameEngine.Step(state, (GameCommand)shown).State;
+            Assert.AreEqual('.', believed.map.rows[10][11]);
+            Assert.AreEqual(1, believed.collected);
+            StateAudit.Validate(believed);
+        }
+        [Test] public void FalseHintDoesNotMatchTheRealArrow()
+        {
+            var cell = new Cell(4, 6);
+            Assert.AreEqual(Direction.Left, GameEngine.ShownHint(true, cell, Direction.Left));
+            Assert.AreNotEqual(Direction.Left, GameEngine.ShownHint(false, cell, Direction.Left));
+            Assert.AreNotEqual(Direction.Down, GameEngine.ShownHint(false, cell, Direction.Down));
+        }
+        [Test] public void HardStartUsesHardRulesAndOnlyHardMaps()
+        {
+            var rules = new Rules();
+            MapDefinition hardA = OpenMap("hard-a"); hardA.difficulty = "hard";
+            MapDefinition hardB = OpenMap("hard-b"); hardB.difficulty = "hard";
+            var session = new GameSession(new MapCatalog(new[] { OpenMap("easy"), hardA, hardB }, rules),
+                rules, new FileRepository(directory), 7);
+            session.StartNewGameForDifficulty("hard");
+            Assert.AreEqual(3, session.Snapshot.health);
+            Assert.AreEqual(2, session.Snapshot.limit);
+            Assert.AreEqual(3, session.Snapshot.rules.maximumLimit);
+            Assert.AreEqual(20, session.Snapshot.rules.limitEvery);
+            Assert.AreEqual(4, session.Snapshot.rules.lightCount);
+            Assert.AreEqual(4, session.Snapshot.lights.Count);
+            Assert.AreEqual(8, session.Snapshot.rules.settleCost);
+            Assert.AreEqual(16, session.Snapshot.rules.hungerSteps);
+            Assert.AreEqual(1000, session.Snapshot.rules.initialRefreshMs);
+            Assert.AreEqual(800, session.Snapshot.rules.fastRefreshMs);
+            Assert.AreEqual(10, session.Snapshot.rules.lightStay);
+            Assert.AreEqual(1, session.Snapshot.rules.dualRow);
+            Assert.AreEqual(0, session.Snapshot.secondQueue.Count);
+            Assert.AreEqual("hard", session.Snapshot.map.difficulty);
+            session.ReturnToMenu();
+            session.StartNewGame();
+            Assert.AreEqual(5, session.Snapshot.health);
+            Assert.AreEqual(3, session.Snapshot.limit);
+            Assert.AreEqual("standard", session.Snapshot.map.difficulty);
+        }
+        [Test] public void MissingHardMapsThrowInsteadOfUsingEasyMaps()
+        {
+            var rules = new Rules();
+            var session = new GameSession(new MapCatalog(new[] { OpenMap("a") }, rules), rules, new FileRepository(directory), 1);
+            Assert.Throws<ArgumentException>(() => session.StartNewGameForDifficulty("hard"));
+        }
+        [Test] public void ContinuePreservesMapAndNextRandomSequence()
+        {
+            var repository = new FileRepository(directory); GameSession first = Session(repository); first.StartNewGame();
+            first.Submit(GameCommand.Right); first.CompletePresentation();
+            GameSession resumed = Session(repository, 999); resumed.ContinueGame();
+            Assert.AreEqual(StateAudit.Fingerprint(first.Snapshot), StateAudit.Fingerprint(resumed.Snapshot));
+            foreach (GameCommand command in new[] { GameCommand.Up, GameCommand.Left, GameCommand.Down })
+            {
+                first.Submit(command); first.CompletePresentation(); resumed.Submit(command); resumed.CompletePresentation();
+                Assert.AreEqual(StateAudit.Fingerprint(first.Snapshot), StateAudit.Fingerprint(resumed.Snapshot));
+            }
+        }
+        [Test] public void SessionLocksInputUntilPresentationCompletes()
+        {
+            GameSession session = Session(new FileRepository(directory)); session.StartNewGame();
+            Assert.IsTrue(session.Submit(GameCommand.Right).Accepted); Assert.IsNull(session.Submit(GameCommand.Up));
+            session.CompletePresentation(); Assert.IsNotNull(session.Submit(GameCommand.Up));
+        }
+        [Test] public void PauseAndNewGameResetSessionBoundaries()
+        {
+            GameSession session = Session(new FileRepository(directory)); session.StartNewGame(); session.Pause();
+            Assert.IsNull(session.Submit(GameCommand.Right)); session.Resume(); session.Submit(GameCommand.Right);
+            session.StartNewGame(); Assert.AreEqual(0, session.Snapshot.steps); Assert.IsTrue(session.CanAcceptInput);
+        }
+        [Test] public void ReplayMatchesFinalHashAndDoesNotWriteSaveOrProfile()
+        {
+            var repository = new FileRepository(directory); GameSession session = Session(repository); session.StartNewGame();
+            for (int i = 0; i < 4; i++) { session.Submit(GameCommand.Right); session.CompletePresentation(); }
+            session.SaveReplay(); string expected = StateAudit.Fingerprint(session.Snapshot);
+            string save = File.ReadAllText(Path.Combine(directory, "run.json"));
+            session.StartReplay();
+            for (int i = 0; i < 6; i++) { session.AdvanceReplay(); session.CompletePresentation(); }
+            Assert.AreEqual(expected, StateAudit.Fingerprint(session.Snapshot)); Assert.AreEqual(SessionMode.ReplayFinished, session.Mode);
+            Assert.AreEqual(save, File.ReadAllText(Path.Combine(directory, "run.json")));
+            Assert.AreEqual(0, repository.LoadProfile().scores.Count);
+        }
+        [Test] public void CorruptRunStateIsRejected()
+        {
+            var repository = new FileRepository(directory); GameSession session = Session(repository); session.StartNewGame();
+            RunRecord record = repository.LoadRun(); record.current.score = 100;
+            Assert.Throws<InvalidDataException>(() => repository.SaveRun(record));
+        }
+        [Test] public void IncompatibleRulesAreRejected()
+        {
+            GameState state = State(); state.rules.version = "future";
+            Assert.Throws<ArgumentException>(() => StateAudit.Validate(state));
+        }
+
+        [Test] public void FinishedScoreRecoversAfterPartialSaveFailureExactlyOnce()
+        {
+            var repository = new FailingProfileRepository(directory);
+            GameSession session = Session(repository); session.StartNewGame();
+            while (!session.Snapshot.dead) { session.Submit(GameCommand.Up); session.CompletePresentation(); }
+            Assert.AreEqual(0, repository.LoadProfile().scores.Count);
+            GameSession recovered = Session(repository);
+            Assert.IsFalse(recovered.HasRun); Assert.AreEqual(1, repository.LoadProfile().scores.Count);
+            Session(repository); Assert.AreEqual(1, repository.LoadProfile().scores.Count);
+        }
+
+        private sealed class FailingProfileRepository : IGameRepository
+        {
+            private readonly FileRepository inner;
+            private bool fail = true;
+            public FailingProfileRepository(string path) { inner = new FileRepository(path); }
+            public bool HasRun => inner.HasRun;
+            public bool HasReplay => inner.HasReplay;
+            public string Notice => inner.Notice;
+            public void SaveRun(RunRecord record) => inner.SaveRun(record);
+            public RunRecord LoadRun() => inner.LoadRun();
+            public void SaveReplay(RunRecord record) => inner.SaveReplay(record);
+            public RunRecord LoadReplay() => inner.LoadReplay();
+            public PlayerProfile LoadProfile() => inner.LoadProfile();
+            public void SaveProfile(PlayerProfile profile)
+            {
+                if (fail) { fail = false; throw new IOException("Injected profile write failure"); }
+                inner.SaveProfile(profile);
+            }
+        }
+    }
+}

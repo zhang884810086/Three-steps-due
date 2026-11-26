@@ -1,0 +1,14 @@
+{
+  "formatVersion": 1,
+  "difficulties": [
+    {
+      "id": "hard",
+      "name": "困难模式",
+      "description": "血量3，方向只从2个涨到3个，4个光点，16步没吃到掉血，清空要8分",
+      "difficulty": 3,
+      "icon": "difficulty-hard",
+      "enabled": true
+    }
+  ],
+  "default": "standard"
+}

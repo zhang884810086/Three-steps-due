@@ -1,0 +1,6 @@
+{
+  "name": "SanBuQi.Core",
+  "rootNamespace": "SanBuQi.Core",
+  "noEngineReferences": true,
+  "autoReferenced": false
+}

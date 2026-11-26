@@ -1,0 +1,6 @@
+{
+  "name": "SanBuQi.Platform",
+  "references": ["SanBuQi.Application", "com.rlabrecque.steamworks.net"],
+  "autoReferenced": false,
+  "noEngineReferences": true
+}

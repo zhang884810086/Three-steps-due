@@ -1,0 +1,15 @@
+.tools/
+Builds/
+TestResults/
+__pycache__/
+Unity/Library/
+Unity/Temp/
+Unity/Obj/
+Unity/Logs/
+Unity/UserSettings/
+Unity/MemoryCaptures/
+Unity/*.csproj
+Unity/*.sln
+.vs/
+*.user
+steam_appid.txt

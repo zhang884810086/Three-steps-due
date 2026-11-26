@@ -1,0 +1,5 @@
+{
+  "name": "SanBuQi.Bootstrap",
+  "references": ["SanBuQi.Core", "SanBuQi.Application", "SanBuQi.Infrastructure", "SanBuQi.Platform", "SanBuQi.Presentation", "Unity.InputSystem", "Unity.ugui"],
+  "autoReferenced": false
+}

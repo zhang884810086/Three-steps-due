@@ -1,0 +1,6 @@
+{
+  "name": "SanBuQi.Tests",
+  "references": ["SanBuQi.Core", "SanBuQi.Application", "SanBuQi.Infrastructure"],
+  "includePlatforms": ["Editor"],
+  "optionalUnityReferences": ["TestAssemblies"]
+}

@@ -1,0 +1,5 @@
+{
+  "name": "SanBuQi.PlayModeTests",
+  "references": ["SanBuQi.Core", "SanBuQi.Application", "SanBuQi.Presentation", "Unity.TextMeshPro", "Unity.ugui", "Unity.InputSystem"],
+  "optionalUnityReferences": ["TestAssemblies"]
+}

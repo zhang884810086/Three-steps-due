@@ -1,0 +1,17 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1045 &1
+EditorBuildSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Scenes:
+  - enabled: 1
+    path: Assets/SanBuQi/Scenes/Boot.unity
+    guid: ebcd3c8692f35ac41acbe4c641f0ecbb
+  - enabled: 1
+    path: Assets/SanBuQi/Scenes/Frontend.unity
+    guid: 6b2192e4e2939f1429304bd47e268f0e
+  - enabled: 1
+    path: Assets/SanBuQi/Scenes/Game.unity
+    guid: 5d65846fd39bbf841b232828bca410b0
+  m_configObjects: {}

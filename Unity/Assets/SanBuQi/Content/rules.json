@@ -1,0 +1,15 @@
+{
+  "stepMs": 400,
+  "initialLimit": 3,
+  "fastRefreshMs": 300,
+  "initialRefreshMs": 500,
+  "maximumLimit": 6,
+  "initialHealth": 5,
+  "version": "rules-v1",
+  "bonusEvery": 5,
+  "limitEvery": 10,
+  "fastAfter": 20,
+  "hungerSteps": 30,
+  "settleCost": 5,
+  "lightCount": 8
+}

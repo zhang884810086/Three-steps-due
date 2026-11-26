@@ -1,0 +1,88 @@
+{
+  "version": "1.0.0",
+  "name": "warm",
+  "theme": "warm",
+  "description": "暖色界面，靠近棋盘的木色和铜色",
+
+  "colors": {
+    "primary": "#E2B15A",
+    "secondary": "#6A4A32",
+    "accent": "#F0994A",
+    "danger": "#E15A4C",
+    "success": "#8FBF78",
+    "warning": "#E2B15A",
+    "info": "#D7A15A",
+    "surface": "#2C241C",
+    "background": "#140E0B",
+    "text_primary": "#F6F0E6",
+    "text_secondary": "#B3A292",
+    "text_hint": "#7A6A5C",
+    "border": "#4A3C30"
+  },
+
+  "typography": {
+    "font_primary": "NotoSansCJKsc-Regular",
+    "font_bold": "NotoSansCJKsc-Bold",
+    "sizes": {
+      "display": 48,
+      "headline": 36,
+      "title": 28,
+      "body": 16,
+      "caption": 12
+    }
+  },
+
+  "spacing": {
+    "xxs": 4,
+    "xs": 8,
+    "sm": 12,
+    "md": 16,
+    "lg": 24,
+    "xl": 32,
+    "xxl": 48
+  },
+
+  "components": {
+    "button": {
+      "height": 44,
+      "padding": 16,
+      "corner_radius": 8,
+      "font_size": 14,
+      "states": {
+        "normal": { "background": "#6A4A32", "text": "#F6F0E6" },
+        "hover": { "background": "#8A6244", "text": "#F6F0E6" },
+        "pressed": { "background": "#4A3222", "text": "#F6F0E6" },
+        "disabled": { "background": "#3A322C", "text": "#7A6A5C" }
+      }
+    },
+
+    "panel": {
+      "corner_radius": 12,
+      "border_width": 1,
+      "padding": 16,
+      "shadow": { "blur": 8, "offset": [0, 2], "opacity": 0.3 },
+      "background": "#2C241C"
+    },
+
+    "input": {
+      "height": 40,
+      "padding": 12,
+      "corner_radius": 6,
+      "border_width": 2,
+      "font_size": 14,
+      "border_color": "#6A4A32",
+      "focus_color": "#E2B15A"
+    },
+
+    "slider": {
+      "track_height": 4,
+      "thumb_size": 24,
+      "corner_radius": 2
+    }
+  },
+
+  "animations": {
+    "default_duration": 0.3,
+    "easing": "EaseInOutCubic"
+  }
+}

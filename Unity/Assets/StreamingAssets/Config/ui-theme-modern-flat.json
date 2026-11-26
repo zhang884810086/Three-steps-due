@@ -1,0 +1,88 @@
+{
+  "version": "1.0.0",
+  "name": "default",
+  "theme": "modern-flat",
+  "description": "现代扁平设计主题 - 提升视觉质感",
+
+  "colors": {
+    "primary": "#61E9D0",
+    "secondary": "#2D7A91",
+    "accent": "#FFB347",
+    "danger": "#F25555",
+    "success": "#7FCD94",
+    "warning": "#FFC857",
+    "info": "#4ECDC4",
+    "surface": "#1A2E33",
+    "background": "#0A0F13",
+    "text_primary": "#E8EAEA",
+    "text_secondary": "#778A8C",
+    "text_hint": "#4F6769",
+    "border": "#2D4248"
+  },
+
+  "typography": {
+    "font_primary": "NotoSansCJKsc-Regular",
+    "font_bold": "NotoSansCJKsc-Bold",
+    "sizes": {
+      "display": 48,
+      "headline": 36,
+      "title": 28,
+      "body": 16,
+      "caption": 12
+    }
+  },
+
+  "spacing": {
+    "xxs": 4,
+    "xs": 8,
+    "sm": 12,
+    "md": 16,
+    "lg": 24,
+    "xl": 32,
+    "xxl": 48
+  },
+
+  "components": {
+    "button": {
+      "height": 44,
+      "padding": 16,
+      "corner_radius": 8,
+      "font_size": 14,
+      "states": {
+        "normal": { "background": "#2D7A91", "text": "#E8EAEA" },
+        "hover": { "background": "#3A9ABC", "text": "#E8EAEA" },
+        "pressed": { "background": "#1F5063", "text": "#E8EAEA" },
+        "disabled": { "background": "#4F6769", "text": "#778A8C" }
+      }
+    },
+
+    "panel": {
+      "corner_radius": 12,
+      "border_width": 1,
+      "padding": 16,
+      "shadow": { "blur": 8, "offset": [0, 2], "opacity": 0.3 },
+      "background": "#1A2E33"
+    },
+
+    "input": {
+      "height": 40,
+      "padding": 12,
+      "corner_radius": 6,
+      "border_width": 2,
+      "font_size": 14,
+      "border_color": "#2D7A91",
+      "focus_color": "#61E9D0"
+    },
+
+    "slider": {
+      "track_height": 4,
+      "thumb_size": 24,
+      "corner_radius": 2
+    }
+  },
+
+  "animations": {
+    "default_duration": 0.3,
+    "easing": "EaseInOutCubic"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "SanBuQi.Infrastructure",
+  "references": ["SanBuQi.Core", "SanBuQi.Application", "Unity.Newtonsoft.Json"],
+  "noEngineReferences": true,
+  "autoReferenced": false
+}

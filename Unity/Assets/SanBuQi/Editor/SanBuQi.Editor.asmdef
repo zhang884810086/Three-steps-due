@@ -1,0 +1,5 @@
+{
+  "name": "SanBuQi.Editor",
+  "references": ["SanBuQi.Core", "SanBuQi.Application", "SanBuQi.Infrastructure", "SanBuQi.Bootstrap", "SanBuQi.Presentation", "Unity.Newtonsoft.Json", "Unity.ugui", "Unity.TextMeshPro"],
+  "includePlatforms": ["Editor"]
+}

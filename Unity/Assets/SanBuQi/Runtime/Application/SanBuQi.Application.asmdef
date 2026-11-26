@@ -1,0 +1,6 @@
+{
+  "name": "SanBuQi.Application",
+  "references": ["SanBuQi.Core"],
+  "noEngineReferences": true,
+  "autoReferenced": false
+}

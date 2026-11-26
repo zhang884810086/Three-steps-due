@@ -1,0 +1,127 @@
+using System.Collections.Generic;
+
+namespace SanBuQi.Presentation
+{
+    // 菜单和 HUD 共用的文字。键名固定，以后加语言只在这里加表，界面代码不用动。
+    public static class UiText
+    {
+        private static readonly Dictionary<string, string> Chinese = new Dictionary<string, string> {
+            ["game.title"] = "三步棋",
+            ["menu.intro"] = "穿过棋盘，收集光点。\n方向记满后，再次转向可能会被推一格。",
+            ["menu.board"] = "棋盘图例",
+            ["menu.player"] = "棋子",
+            ["menu.light"] = "光点",
+            ["menu.corner"] = "转向标记",
+            ["menu.push"] = "方向队列",
+            ["menu.pushBody"] = "队列已满。按 ↑ 先上移一格，\n再被第一个箭头向右推到光点。",
+            ["menu.controls"] = "方向键选择     Enter 确认     Esc 返回",
+            ["menu.best"] = "个人最佳     {0} 分",
+            ["menu.start"] = "开始游戏",
+            ["menu.difficulty"] = "选择难度",
+            ["menu.easy"] = "标准",
+            ["menu.hard"] = "困难",
+            ["menu.easyBody"] = "5 点生命 · 初始 3 格方向队列\n从十张棋盘中随机开局。",
+            ["menu.hardBody"] = "3 点生命 · 初始 2 格方向队列，最多 3 格\n菱形格要顺着箭头走进去才吃得到，箭头可能误导。\n上方有两排箭头。记满后再转向，两排都会推你。",
+            ["menu.continue"] = "继续游戏",
+            ["menu.replay"] = "观看回放",
+            ["menu.settings"] = "设置",
+            ["menu.help"] = "玩法",
+            ["menu.quit"] = "退出",
+            ["menu.back"] = "返回",
+            ["menu.main"] = "返回主菜单",
+            ["menu.unfinished"] = "还有一局没打完",
+            ["menu.unfinishedBody"] = "开新局会丢掉现在这一局，当前分数不会计入最高分。",
+            ["menu.abandon"] = "丢掉这局，开新局",
+            ["game.pause"] = "暂停  Esc",
+            ["game.paused"] = "已暂停",
+            ["game.resume"] = "继续",
+            ["game.restart"] = "重新开始",
+            ["game.restartTitle"] = "丢掉这一局？",
+            ["game.restartBody"] = "当前分数不会计入最高分。新的一局会重新随机决定地图。",
+            ["game.restartYes"] = "丢掉，重新开始",
+            ["game.again"] = "再来一局",
+            ["game.ended"] = "对局结束",
+            ["game.settle"] = "清空箭头    {0}",
+            ["game.warmup"] = "继续换方向，记满箭头",
+            ["game.armed"] = "再换方向，可能会被推",
+            ["hud.room"] = "当前棋盘",
+            ["hud.roomDetails"] = "{0}   ·   已走 {1} 步",
+            ["hud.queue"] = "方向队列     {0} / {1}",
+            ["hud.queueDual"] = "转向记录     {0} / {1}",
+            ["hud.secondQueue"] = "随机记录     {0} / {1}",
+            ["game.firstMove"] = "移动一步，记录第一个方向",
+            ["game.firstMoveDual"] = "移动一步，上方会记下两排方向",
+            ["game.warmupDual"] = "两排一起变长。记满后，亮着的都会推你",
+            ["game.armedDual"] = "再换方向，两排亮箭头都会推你",
+            ["settings.duplicate"] = "这个键已有用途，原键位已保留。",
+            ["hud.health"] = "剩余生命",
+            ["hud.hunger"] = "饥饿倒计时",
+            ["hud.hungerLeft"] = "还剩 {0} 步",
+            ["hud.score"] = "本局得分",
+            ["hud.combo"] = "连吃 {0}",
+            ["hud.best"] = "个人最佳    {0} 分",
+            ["hud.replay"] = "正在播放回放。回放不会改动存档或成绩。",
+            ["hud.canSettle"] = "现在可清空箭头，花 {0} 分。",
+            ["hud.keys"] = "方向键  移动         {0}  清空箭头         Esc  暂停",
+            ["hud.result"] = "{0}     ·     共走 {1} 步",
+            ["hud.newBest"] = "刷新个人最佳",
+            ["replay.save"] = "保存回放",
+            ["replay.saved"] = "回放已保存。",
+            ["replay.speed"] = "回放速度 ×{0}",
+            ["replay.ended"] = "回放结束",
+            ["replay.again"] = "再看一遍",
+            ["settings.volume"] = "音量",
+            ["settings.feedback"] = "晃动和红闪",
+            ["settings.windowed"] = "改成窗口",
+            ["settings.fullscreen"] = "改成全屏",
+            ["settings.themeWarm"] = "改成暖色界面",
+            ["settings.themeCool"] = "改成冷色界面",
+            ["settings.graphicsCode"] = "改用代码图形",
+            ["settings.graphicsSprites"] = "改用界面图集",
+            ["settings.keys"] = "选择要更换的键位。方向键始终可用。",
+            ["settings.keyNames"] = "上,下,左,右,清空",
+            ["settings.save"] = "保存并返回",
+            ["settings.rebind"] = "按下新的按键，或按 Esc 取消。",
+            // 左栏 {0} 是开局可记录的方向数量。
+            ["help.left"] = "每局随机一张地图。吃光点得分，血量归零结束。\n" +
+                "方向键或已设定的移动键，按一次走一格。\n" +
+                "{1} 清空箭头。Esc 暂停。\n\n" +
+                "【箭头怎么出现】\n" +
+                "开局第一步会记下方向，顶部出现箭头。\n" +
+                "之后继续按同一方向，不增加箭头。\n" +
+                "没记满时，每次换方向再加一个箭头。\n" +
+                "开局可记 {0} 个方向；记满后再换方向，\n" +
+                "通常会被亮着的箭头推一格。\n\n" +
+                "【被推时怎么走】\n" +
+                "箭头指被推的方向，亮着的先起作用。\n" +
+                "先朝你按的方向走一格，\n" +
+                "再朝亮箭头指的方向移动一格。\n" +
+                "例如亮箭头 ←，按 ↑：\n" +
+                "先向上走，再被向左推。\n" +
+                "继续按同一方向时，只走一格。\n" +
+                "亮箭头 ← 时按 →，只走一格，不会被推。\n" +
+                "按最右边箭头的反方向，人物不会动；\n" +
+                "如果它同时是亮箭头，就能走一格。",
+            // 右栏 {0} 清空花费 {1} 奖励间隔 {2} 未进食次数 {3} 初始血量 {4} 扩容间隔 {5} 最大可记方向数。
+            ["help.right"] = "【什么时候能清空箭头】\n" +
+                "记下方向时，出发的格子会留下标记。\n" +
+                "有箭头时回到任一标记格，\n" +
+                "且分数达到 {0} 分，\n" +
+                "按清空键花 {0} 分清空所有箭头。\n" +
+                "清空后，下一步重新记录方向。\n\n" +
+                "【得分】\n" +
+                "吃到一个光点得 1 分。\n" +
+                "不撞墙时，每吃满 {1} 个光点，\n" +
+                "额外得 1 分。没吃到光点也不会中断累计。\n" +
+                "每累计吃到 {4} 个光点，\n" +
+                "可记录的方向增加一个，最多 {5} 个。\n\n" +
+                "【掉血】\n" +
+                "撞墙停在原地，扣 1 血；\n" +
+                "被推时撞墙，也扣 1 血。\n" +
+                "移动或清空后，若连续 {2} 次\n" +
+                "都没吃到光点，再扣 1 血。开局有 {3} 血。"
+        };
+        public static string Get(string key) => Chinese[key];
+        public static string Format(string key, params object[] values) => string.Format(Get(key), values);
+    }
+}

@@ -1,0 +1,38 @@
+{
+  "version": "1.0.0",
+  "sprites": {
+    "buttons": {
+      "normal": { "atlas": "buttons.png", "rect": [0, 0, 44, 44] },
+      "hover": { "atlas": "buttons.png", "rect": [50, 0, 44, 44] },
+      "pressed": { "atlas": "buttons.png", "rect": [100, 0, 44, 44] },
+      "disabled": { "atlas": "buttons.png", "rect": [150, 0, 44, 44] }
+    },
+    "panels": {
+      "large": { "atlas": "panels.png", "rect": [0, 0, 256, 256] },
+      "medium": { "atlas": "panels.png", "rect": [260, 0, 128, 128] },
+      "small": { "atlas": "panels.png", "rect": [390, 0, 64, 64] }
+    },
+    "icons": {
+      "up": { "atlas": "icons.png", "rect": [0, 0, 32, 32] },
+      "down": { "atlas": "icons.png", "rect": [36, 0, 32, 32] },
+      "left": { "atlas": "icons.png", "rect": [72, 0, 32, 32] },
+      "right": { "atlas": "icons.png", "rect": [108, 0, 32, 32] },
+      "heart": { "atlas": "icons.png", "rect": [144, 0, 32, 32] },
+      "star": { "atlas": "icons.png", "rect": [180, 0, 32, 32] },
+      "settings": { "atlas": "icons.png", "rect": [216, 0, 32, 32] },
+      "close": { "atlas": "icons.png", "rect": [252, 0, 32, 32] }
+    },
+    "elements": {
+      "slider_track": { "atlas": "elements.png", "rect": [0, 0, 200, 4] },
+      "slider_thumb": { "atlas": "elements.png", "rect": [0, 8, 24, 24] },
+      "progress_bar": { "atlas": "elements.png", "rect": [0, 36, 200, 16] },
+      "divider": { "atlas": "elements.png", "rect": [0, 56, 200, 1] }
+    }
+  },
+  "atlases": {
+    "buttons.png": { "width": 512, "height": 128 },
+    "panels.png": { "width": 512, "height": 512 },
+    "icons.png": { "width": 512, "height": 128 },
+    "elements.png": { "width": 512, "height": 256 }
+  }
+}
