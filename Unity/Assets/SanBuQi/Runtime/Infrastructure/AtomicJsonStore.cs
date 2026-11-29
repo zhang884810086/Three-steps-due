@@ -18,6 +18,12 @@ namespace SanBuQi.Infrastructure
         public string Notice { get; private set; } = "";
         public AtomicJsonStore(string root) { this.root = Path.GetFullPath(root); }
         public bool Exists(string name) => File.Exists(PathFor(name)) || File.Exists(PathFor(name) + ".bak");
+        public void Delete(string name)
+        {
+            string path = PathFor(name);
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
 
         public T Load<T>(string name, Action<T> validate)
         {

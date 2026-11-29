@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using SanBuQi.Core;
 using TMPro;
@@ -12,12 +13,12 @@ namespace SanBuQi.Presentation
     // 两栏之间的区域为棋盘相机取景；整个布局按窗口短边约束等比缩放。
     public sealed partial class GameHud : MonoBehaviour
     {
-        private const float Column = 212;
+        private const float Column = 288;
         private static float Margin = 32;
         private const float ChipSize = 56;
         private static float ChipGap = 8;
         private const float ModalWidth = 568;
-        private static int Display = 48, Headline = 36, Title = 28, Body = 16, Caption = 12;
+        private static int Display = 52, Headline = 42, Title = 34, Body = 24, Caption = 22;
         private static int SpXxs = 4, SpXs = 8, SpSm = 12, SpMd = 16, SpLg = 24, SpXl = 32, SpXxl = 48;
         private static readonly Vector2 TopLeft = new Vector2(0, 1);
         private static readonly Vector2 TopCenter = new Vector2(.5f, 1);
@@ -33,7 +34,9 @@ namespace SanBuQi.Presentation
         private static Color Night = new Color(.04f, .063f, .078f);
 
         private readonly Vector3[] corners = new Vector3[4];
-        private TMP_FontAsset font;
+        private Font sourceFont;
+        private readonly Dictionary<int, TMP_FontAsset> bitmapFonts = new Dictionary<int, TMP_FontAsset>();
+        private float textScale = -1f;
         private RectTransform canvasRoot;
         private RectTransform root;
         private CanvasGroup contentGroup;
@@ -59,7 +62,9 @@ namespace SanBuQi.Presentation
         private TextMeshProUGUI bestText;
         private TextMeshProUGUI status;
         private TextMeshProUGUI settleHint;
+        private TextMeshProUGUI pauseLabel;
         private TextMeshProUGUI speedLabel;
+        private TextMeshProUGUI replayProgress;
         private Image[] hearts;
         private Image[] comboDots;
         private Image[] chips;
@@ -72,10 +77,10 @@ namespace SanBuQi.Presentation
         private TextMeshProUGUI settleLabel;
         private bool replay;
         private RectTransform menuStage;
-        private Vector2 menuStageRest;
         private readonly List<Image> menuPulses = new List<Image>();
         private readonly List<float> menuPhases = new List<float>();
         private bool menuMapReady = true;
+        private int menuCardIndex;
 
         public bool ModalOpen => overlay != null;
 
@@ -93,24 +98,13 @@ namespace SanBuQi.Presentation
         public void Initialize()
         {
             ApplyTheme();
-            Font source = Resources.Load<Font>("Fonts/NotoSansCJKsc-Regular");
-            if (source == null) throw new InvalidOperationException("中文字体资源缺失。");
-            // 字形按 192 像素写入图集，再由显卡上的距离场着色器画到屏幕上。
-            font = TMP_FontAsset.CreateFontAsset(source, 192, 16, UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA_HINTED,
-                4096, 4096, AtlasPopulationMode.Dynamic, true);
-            Shader textShader = Shader.Find("TextMeshPro/Distance Field");
-            if (font.material != null && textShader != null)
-            {
-                font.material.shader = textShader;
-                if (font.material.HasProperty("_Sharpness"))
-                    font.material.SetFloat("_Sharpness", 1f);
-            }
-            if (font.atlasTextures != null)
-                foreach (Texture2D atlas in font.atlasTextures)
-                    if (atlas != null) atlas.filterMode = FilterMode.Bilinear;
+            sourceFont = Resources.Load<Font>("Fonts/NotoSansCJKsc-Regular");
+            if (sourceFont == null) throw new InvalidOperationException("中文字体资源缺失。");
             var canvasObject = new GameObject("Canvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             canvasObject.transform.SetParent(transform, false);
-            canvasObject.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            Canvas canvas = canvasObject.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.pixelPerfect = true;
             CanvasScaler scaler = canvasObject.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1440, 900);
@@ -130,10 +124,10 @@ namespace SanBuQi.Presentation
             flash.raycastTarget = false;
         }
 
-        public void Menu(int best, Action start, Action resume, Action replay, Action settings, Action help, Action quit)
-            => BuildTitleScreen(best, start, resume, replay, settings, help, quit);
+        public void Menu(int best, Action start, Action resume, Action replay, string replayLine, Action settings, Action help, Action quit)
+            => BuildTitleScreen(best, start, resume, replay, replayLine, settings, help, quit);
 
-        public void Game(GameState state, bool replay, Action pause, Action settle, Action saveReplay, Action speed)
+        public void Game(GameState state, bool replay, Action pause, Action settle, Action saveReplay, Action speed, Action stepBack, Action stepForward, Action leave)
         {
             this.replay = replay;
             boardArea = new GameObject("BoardArea", typeof(RectTransform)).GetComponent<RectTransform>();
@@ -143,24 +137,24 @@ namespace SanBuQi.Presentation
             const float sideWidth = Column + 48;
             bool dual = state.rules.dualRow > 0;
             boardArea.offsetMin = new Vector2(Margin + sideWidth + SpMd, 68);
-            boardArea.offsetMax = new Vector2(-(Margin + sideWidth + SpMd), dual ? -208 : -132);
+            boardArea.offsetMax = new Vector2(-(Margin + sideWidth + SpMd), dual ? -236 : -150);
 
-            RectTransform stats = Panel(root, TopLeft, Margin, SpXl, sideWidth, 376);
-            Label(stats, TopLeft, SpLg, 18, Column, 24, UiText.Get("hud.room"), Body, Dim, TextAlignmentOptions.Left);
-            mapName = Label(stats, TopLeft, SpLg, 46, Column, 42, "", Title, Ink, TextAlignmentOptions.Left);
-            roomDetails = Label(stats, TopLeft, SpLg, 90, Column, 24, "", Body, Accent, TextAlignmentOptions.Left);
+            RectTransform stats = Panel(root, TopLeft, Margin, SpXl, sideWidth, 392);
+            Label(stats, TopLeft, SpLg, 14, Column, 30, UiText.Get("hud.room"), Body, Dim, TextAlignmentOptions.Left);
+            mapName = Label(stats, TopLeft, SpLg, 46, Column, 40, "", Title, Ink, TextAlignmentOptions.Left);
+            roomDetails = Label(stats, TopLeft, SpLg, 90, Column, 30, "", Body, Accent, TextAlignmentOptions.Left);
             Divider(stats, SpLg, 128, Column);
-            Label(stats, TopLeft, SpLg, 140, Column, 24, UiText.Get("hud.score"), Body, Dim, TextAlignmentOptions.Left);
-            scoreText = Label(stats, TopLeft, SpLg, 164, Column, 58, "0", Display, Ink, TextAlignmentOptions.Left);
-            bestText = Label(stats, TopLeft, SpLg, 225, Column, 26, "", Body, Dim, TextAlignmentOptions.Left);
-            Divider(stats, SpLg, 264, Column);
-            comboText = Label(stats, TopLeft, SpLg, 280, Column, 26, "", Body, Ink, TextAlignmentOptions.Left);
+            Label(stats, TopLeft, SpLg, 140, Column, 30, UiText.Get("hud.score"), Body, Dim, TextAlignmentOptions.Left);
+            scoreText = Label(stats, TopLeft, SpLg, 172, Column, 60, "0", Display, Ink, TextAlignmentOptions.Left);
+            bestText = Label(stats, TopLeft, SpLg, 236, Column, 30, "", Body, Dim, TextAlignmentOptions.Left);
+            Divider(stats, SpLg, 274, Column);
+            comboText = Label(stats, TopLeft, SpLg, 286, Column, 30, "", Body, Ink, TextAlignmentOptions.Left);
             comboDots = new Image[Mathf.Min(state.rules.bonusEvery, 10)];
             for (int i = 0; i < comboDots.Length; i++)
-                comboDots[i] = Box(stats, TopLeft, SpLg + i * 21, 324, 16, 8, Hollow, true);
+                comboDots[i] = Box(stats, TopLeft, SpLg + i * 21, 328, 16, 8, Hollow, true);
 
-            RectTransform vitals = Panel(root, TopLeft, Margin, 424, sideWidth, 186);
-            Label(vitals, TopLeft, SpLg, 16, Column, 26, UiText.Get("hud.health"), Body, Dim, TextAlignmentOptions.Left);
+            RectTransform vitals = Panel(root, TopLeft, Margin, 440, sideWidth, 196);
+            Label(vitals, TopLeft, SpLg, 14, Column, 30, UiText.Get("hud.health"), Body, Dim, TextAlignmentOptions.Left);
             hearts = new Image[Mathf.Min(state.rules.initialHealth, 10)];
             Sprite heart = UiSprites.Get("icons", "heart");
             for (int i = 0; i < hearts.Length; i++)
@@ -169,32 +163,37 @@ namespace SanBuQi.Presentation
                 hearts[i] = Icon(vitals, TopLeft, SpLg + i * stride, 56, stride - 4, stride - 4, heart ?? Shapes.Disc, Accent);
             }
             Divider(vitals, SpLg, 99, Column);
-            Label(vitals, TopLeft, SpLg, 112, 115, 28, UiText.Get("hud.hunger"), Body, Dim, TextAlignmentOptions.Left);
-            hungerText = Label(vitals, TopRight, -SpLg, 112, 98, 28, "", Body, Ink, TextAlignmentOptions.Right);
-            Box(vitals, TopLeft, SpLg, 152, Column, 8, Surface, true);
-            hungerFill = Box(vitals, TopLeft, SpLg, 152, Column, 8, Accent, true);
+            Label(vitals, TopLeft, SpLg, 116, 150, 30, UiText.Get("hud.hunger"), Body, Dim, TextAlignmentOptions.Left);
+            hungerText = Label(vitals, TopRight, -SpLg, 116, 120, 30, "", Body, Ink, TextAlignmentOptions.Right);
+            Box(vitals, TopLeft, SpLg, 156, Column, 8, Surface, true);
+            hungerFill = Box(vitals, TopLeft, SpLg, 156, Column, 8, Accent, true);
 
             chips = new Image[Mathf.Min(state.rules.maximumLimit, 12)];
             chipArrows = new Image[chips.Length];
-            queueLabel = Label(root, TopCenter, 0, 4, 720, 24, "", Body, Ink, TextAlignmentOptions.Center);
+            queueLabel = Label(root, TopCenter, 0, 2, 720, 30, "", Body, Ink, TextAlignmentOptions.Center);
             BuildArrowRow(root, chips, chipArrows, dual ? .74f : .62f);
             if (dual)
             {
-                secondLabel = Label(root, TopCenter, 0, 90, 720, 24, "", Body, Accent, TextAlignmentOptions.Center);
+                secondLabel = Label(root, TopCenter, 0, 98, 720, 30, "", Body, Accent, TextAlignmentOptions.Center);
                 secondChips = new Image[chips.Length];
                 secondArrows = new Image[chips.Length];
                 BuildArrowRow(root, secondChips, secondArrows, .74f);
             }
-            status = Label(root, TopCenter, 0, dual ? 176 : 104, 720, 28, "", Body, Dim, TextAlignmentOptions.Center);
+            status = Label(root, TopCenter, 0, dual ? 196 : 112, 720, 30, "", Body, Dim, TextAlignmentOptions.Center);
 
-            RectTransform actions = Panel(root, TopRight, -Margin, SpXl, sideWidth, replay ? 250 : 342);
-            AddButton(actions, TopLeft, SpLg, SpLg, Column, 48, UiText.Get("game.pause"), pause, false);
+            RectTransform actions = Panel(root, TopRight, -Margin, SpXl, sideWidth, replay ? 468 : 342);
+            Button pauseButton = AddButton(actions, TopLeft, SpLg, SpLg, Column, 48, UiText.Get(replay ? "replay.pause" : "game.pause"), pause, false);
+            if (replay) pauseLabel = pauseButton.GetComponentInChildren<TextMeshProUGUI>();
             Divider(actions, SpLg, 92, Column);
             if (replay)
             {
                 Button speedButton = AddButton(actions, TopLeft, SpLg, 112, Column, 50, "", speed, false);
                 speedLabel = speedButton.GetComponentInChildren<TextMeshProUGUI>();
-                Label(actions, TopLeft, SpLg, 178, Column, 56, UiText.Get("hud.replay"), Body, Dim, TextAlignmentOptions.TopLeft);
+                replayProgress = Label(actions, TopLeft, SpLg, 178, Column, 40, "", Body, Ink, TextAlignmentOptions.TopLeft);
+                AddButton(actions, TopLeft, SpLg, 228, Column, 44, UiText.Get("replay.back"), stepBack, false);
+                AddButton(actions, TopLeft, SpLg, 280, Column, 44, UiText.Get("replay.forward"), stepForward, false);
+                if (leave != null)
+                    AddButton(actions, TopLeft, SpLg, 340, Column, 48, UiText.Get("replay.leave"), leave, false);
             }
             else
             {
@@ -231,24 +230,40 @@ namespace SanBuQi.Presentation
             bestText.text = UiText.Format("hud.best", Mathf.Max(best, replay ? 0 : state.score));
 
             int slots = Mathf.Min(state.limit, chips.Length);
-            bool dual = state.rules.dualRow > 0 && secondChips != null;
-            queueLabel.text = UiText.Format(dual ? "hud.queueDual" : "hud.queue", state.queue.Count, state.limit);
+            bool reserveDual = state.rules.dualRow > 0 && secondChips != null;
+            bool secondLive = reserveDual && GameEngine.SecondRowVisible(state);
+            queueLabel.text = UiText.Format(reserveDual ? "hud.queueDual" : "hud.queue", state.queue.Count, state.limit);
             bool armed = !state.dead && state.queue.Count == state.limit;
-            PlaceArrowRow(chips, chipArrows, state.queue, slots, armed, dual ? -30 : -36, dual ? 1 : 0);
-            if (dual)
+            PlaceArrowRow(chips, chipArrows, state.queue, slots, armed, reserveDual ? -30 : -36, reserveDual ? 1 : 0);
+            if (reserveDual)
             {
-                secondLabel.text = UiText.Format("hud.secondQueue", state.secondQueue == null ? 0 : state.secondQueue.Count, state.limit);
-                PlaceArrowRow(secondChips, secondArrows, state.secondQueue, slots, armed, -116, 2);
+                secondLabel.gameObject.SetActive(secondLive);
+                if (!secondLive)
+                {
+                    for (int i = 0; i < secondChips.Length; i++)
+                        secondChips[i].gameObject.SetActive(false);
+                }
+                else
+                {
+                    secondLabel.text = UiText.Format("hud.secondQueue", state.secondQueue == null ? 0 : state.secondQueue.Count, state.limit);
+                    bool secondArmed = !state.dead && state.secondQueue != null && state.secondQueue.Count == state.limit;
+                    PlaceArrowRow(secondChips, secondArrows, state.secondQueue, slots, secondArmed, -132, 2);
+                }
             }
             if (state.queue.Count == 0)
             {
-                status.text = UiText.Get(dual ? "game.firstMoveDual" : "game.firstMove");
+                status.text = UiText.Get(reserveDual ? "game.firstMoveDual" : "game.firstMove");
                 status.color = Dim;
+            }
+            else if (reserveDual && !secondLive && armed)
+            {
+                status.text = UiText.Format("game.secondWaiting", GameEngine.SecondRowAfter - state.secondTurns);
+                status.color = Amber;
             }
             else
             {
-                status.text = UiText.Get(dual ? (armed ? "game.armedDual" : "game.warmupDual") : (armed ? "game.armed" : "game.warmup"));
-                status.color = armed ? Amber : Dim;
+                status.text = UiText.Get(secondLive ? (state.secondQueue != null && state.secondQueue.Count == state.limit ? "game.armedDual" : "game.warmupDual") : (armed ? "game.armed" : "game.warmup"));
+                status.color = armed && (!reserveDual || secondLive && state.secondQueue.Count == state.limit) ? Amber : Dim;
             }
 
             if (settleButton == null) return;
@@ -273,10 +288,18 @@ namespace SanBuQi.Presentation
 
         private void Divider(RectTransform parent, float x, float y, float width)
         {
-            Box(parent, TopLeft, x, y, width, 1, Color.Lerp(Surface, Ink, .20f), false).raycastTarget = false;
+            Box(parent, TopLeft, x, y, width, 2, Color.Lerp(Surface, Ink, .34f), false).raycastTarget = false;
         }
 
         public void SetSpeed(int speed) { if (speedLabel != null) speedLabel.text = UiText.Format("replay.speed", speed); }
+        public void SetReplayHold(bool held)
+        {
+            if (pauseLabel != null) pauseLabel.text = UiText.Get(held ? "replay.resume" : "replay.pause");
+        }
+        public void SetReplayProgress(int step, int total)
+        {
+            if (replayProgress != null) replayProgress.text = UiText.Format("hud.replayProgress", step, total);
+        }
         public void SetNotice(string value, float seconds = 0)
         {
             bool visible = !string.IsNullOrEmpty(value);
@@ -296,6 +319,7 @@ namespace SanBuQi.Presentation
             if (overlay == null)
                 returnFocus = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
             else RemoveDialog();
+            menuCardIndex = 0;
 
             contentGroup.interactable = contentGroup.blocksRaycasts = false;
             SetNavigation(true);
@@ -370,18 +394,46 @@ namespace SanBuQi.Presentation
             AdvanceDialog(492);
         }
 
-        public void DifficultyOption(string title, string description, Action action, bool primary)
+        public void DifficultyOption(string title, string description, Action action, bool primary, bool warm = false)
         {
-            Button button = AddButton(dialog, TopCenter, 0, modalY, ModalWidth, 136, title, action, primary);
+            const float cardHeight = 200f;
+            Button button = AddButton(dialog, TopCenter, 0, modalY, ModalWidth, cardHeight, title, action, primary);
             RectTransform rect = (RectTransform)button.transform;
+            DressMenuButton(button, ModalWidth, cardHeight, primary, warm ? Amber : Color.Lerp(Accent, Color.white, .55f));
             var name = button.GetComponentInChildren<TextMeshProUGUI>();
-            Place(name.rectTransform, rect, TopLeft, 24, 10, ModalWidth - 48, 38);
+            Place(name.rectTransform, rect, TopLeft, 28, 16, ModalWidth - 56, 40);
             name.alignment = TextAlignmentOptions.Left;
-            name.fontSize = Title;
+            UseSize(name, Title);
             name.fontStyle = FontStyles.Bold;
-            Label(rect, TopLeft, 24, 52, ModalWidth - 48, 76, description, Body, primary ? Night : Ink, TextAlignmentOptions.TopLeft);
+            TextMeshProUGUI body = Label(rect, TopLeft, 28, 62, ModalWidth - 56, 122, description, Body, primary ? Night : Ink, TextAlignmentOptions.TopLeft);
+            body.lineSpacing = 14;
+            int order = menuCardIndex++;
+            CanvasGroup group = button.gameObject.AddComponent<CanvasGroup>();
+            group.alpha = 0f;
+            Vector2 home = rect.anchoredPosition;
+            rect.anchoredPosition = home + new Vector2(0f, -18f);
+            StartCoroutine(RevealCard(rect, group, home, order * .06f));
             if (primary) button.Select();
-            AdvanceDialog(148);
+            AdvanceDialog(cardHeight + 12f);
+        }
+
+        private IEnumerator RevealCard(RectTransform rect, CanvasGroup group, Vector2 home, float delay)
+        {
+            if (delay > 0f) yield return new WaitForSecondsRealtime(delay);
+            float start = Time.unscaledTime;
+            const float duration = .28f;
+            Vector2 from = home + new Vector2(0f, -18f);
+            while (Time.unscaledTime - start < duration)
+            {
+                float progress = Motion.Ease((Time.unscaledTime - start) / duration);
+                if (rect == null) yield break;
+                rect.anchoredPosition = Vector2.Lerp(from, home, progress);
+                group.alpha = progress;
+                yield return null;
+            }
+            if (rect == null) yield break;
+            rect.anchoredPosition = home;
+            group.alpha = 1f;
         }
 
         public void ResultSummary(GameState state, bool newBest)
@@ -508,12 +560,11 @@ namespace SanBuQi.Presentation
                 Place(button.GetComponent<RectTransform>(), parent, anchor, x, y, width, height);
                 button.GetComponent<Image>().color = Color.white;
                 text = button.GetComponentInChildren<TextMeshProUGUI>();
-                text.font = font;
                 text.text = label;
-                text.fontSize = Body;
                 text.color = primary ? Night : Ink;
                 text.alignment = TextAlignmentOptions.Center;
                 text.raycastTarget = false;
+                UseSize(text, Body);
             }
             button.navigation = new Navigation { mode = Navigation.Mode.Automatic };
             button.transition = Selectable.Transition.ColorTint;
@@ -524,6 +575,7 @@ namespace SanBuQi.Presentation
             Image focus = Box((RectTransform)button.transform, new Vector2(0, .5f), 8, 0, 3, 18, primary ? Night : Ink, false);
             focus.raycastTarget = false;
             button.gameObject.AddComponent<ButtonSpring>().SetFocusMark(focus);
+            SnapText(button.GetComponent<RectTransform>());
             return button;
         }
 
@@ -559,8 +611,13 @@ namespace SanBuQi.Presentation
                 text = label.GetComponent<TextMeshProUGUI>();
             }
             Place(text.rectTransform, parent, anchor, x, y, width, height);
-            text.font = font; text.text = value; text.fontSize = size; text.color = color; text.alignment = alignment;
-            text.raycastTarget = false; text.enableWordWrapping = true;
+            text.text = value;
+            text.color = color;
+            text.alignment = alignment;
+            text.raycastTarget = false;
+            text.enableWordWrapping = true;
+            UseSize(text, size);
+            SnapText(text.rectTransform);
             return text;
         }
 
@@ -601,11 +658,11 @@ namespace SanBuQi.Presentation
             Hollow = Color.Lerp(Night, Surface, .4f);
             Floor = Color.Lerp(Surface, Accent, .15f);
             FloorDeep = Color.Lerp(Surface, Accent, .055f);
-            Display = Read(theme.GetFontSize("display"), 48);
-            Headline = Read(theme.GetFontSize("headline"), 36);
-            Title = Read(theme.GetFontSize("title"), 28);
-            Body = Read(theme.GetFontSize("body"), 16);
-            Caption = Read(theme.GetFontSize("caption"), 12);
+            Display = Read(theme.GetFontSize("display"), 52);
+            Headline = Read(theme.GetFontSize("headline"), 42);
+            Title = Read(theme.GetFontSize("title"), 34);
+            Body = Read(theme.GetFontSize("body"), 24);
+            Caption = Read(theme.GetFontSize("caption"), 22);
             SpXxs = Read(theme.GetSpacing("xxs"), 4);
             SpXs = Read(theme.GetSpacing("xs"), 8);
             SpSm = Read(theme.GetSpacing("sm"), 12);
@@ -667,28 +724,120 @@ namespace SanBuQi.Presentation
 
         private void Update()
         {
+            RefreshTextScale();
             if (noticeUntil > 0 && Time.unscaledTime >= noticeUntil) SetNotice("");
-            if (menuStage == null) return;
-            float time = Time.unscaledTime;
-            menuStage.anchoredPosition = menuStageRest + new Vector2(0, Mathf.Sin(time * .45f) * 3f);
-            if (!menuMapReady) return;
+            if (menuStage == null || !menuMapReady) return;
             for (int i = 0; i < menuPulses.Count; i++)
             {
                 Image pulse = menuPulses[i];
                 if (pulse == null) continue;
-                float wave = .55f + .45f * Mathf.Sin(time * 2.4f + menuPhases[i]);
+                float wave = .55f + .45f * Mathf.Sin(Time.unscaledTime * 2.4f + menuPhases[i]);
                 Color color = pulse.color;
-                color.a = Mathf.Lerp(.28f, 1f, wave);
+                color.a = Mathf.Lerp(.28f, .42f, wave);
                 pulse.color = color;
-                pulse.rectTransform.localScale = Vector3.one * Mathf.Lerp(.92f, 1.08f, wave);
+                pulse.rectTransform.localScale = Vector3.one;
             }
+        }
+
+        // 把文字的左上角吸到屏幕像素上，避免小字骑在两个像素中间发虚。
+        private void SnapText(RectTransform rect)
+        {
+            if (rect == null || canvasRoot == null) return;
+            Canvas canvas = canvasRoot.GetComponent<Canvas>();
+            if (canvas == null) return;
+            float scale = canvas.scaleFactor;
+            if (scale < 0.5f) return;
+            Vector2 position = rect.anchoredPosition;
+            rect.anchoredPosition = new Vector2(
+                Mathf.Round(position.x * scale) / scale,
+                Mathf.Round(position.y * scale) / scale);
+        }
+
+        // 位图字号按屏幕像素取整，布局仍用界面字号。窗口缩放变了就重栅格化。
+        private void UseSize(TextMeshProUGUI text, float logicalSize)
+        {
+            if (text == null) return;
+            RefreshTextScale();
+            ApplyBitmap(text, logicalSize);
+        }
+
+        private void ApplyBitmap(TextMeshProUGUI text, float logicalSize)
+        {
+            float scale = textScale < 0.5f ? 1f : textScale;
+            int raster = Mathf.Max(8, Mathf.RoundToInt(logicalSize * scale));
+            TMP_FontAsset asset = BitmapFont(raster);
+            text.font = asset;
+            text.fontSharedMaterial = asset.material;
+            text.fontSize = logicalSize;
+            text.extraPadding = true;
+            text.enableAutoSizing = false;
+            text.outlineWidth = 0f;
+        }
+
+        private void RefreshTextScale()
+        {
+            if (canvasRoot == null) return;
+            Canvas canvas = canvasRoot.GetComponent<Canvas>();
+            if (canvas == null) return;
+            float scale = canvas.scaleFactor;
+            if (scale < 0.5f) return;
+            if (Mathf.Abs(scale - textScale) < 0.02f) return;
+            textScale = scale;
+            if (bitmapFonts.Count == 0) return;
+            TextMeshProUGUI[] texts = GetComponentsInChildren<TextMeshProUGUI>(true);
+            var sizes = new float[texts.Length];
+            for (int i = 0; i < texts.Length; i++) sizes[i] = texts[i].fontSize;
+            ClearBitmapFonts();
+            for (int i = 0; i < texts.Length; i++)
+                if (texts[i] != null) ApplyBitmap(texts[i], sizes[i]);
+        }
+
+        private TMP_FontAsset BitmapFont(int pointSize)
+        {
+            if (bitmapFonts.TryGetValue(pointSize, out TMP_FontAsset cached) && cached != null) return cached;
+            int atlas = pointSize >= 48 ? 2048 : 1024;
+            TMP_FontAsset asset = TMP_FontAsset.CreateFontAsset(sourceFont, pointSize, 4,
+                UnityEngine.TextCore.LowLevel.GlyphRenderMode.SMOOTH_HINTED, atlas, atlas, AtlasPopulationMode.Dynamic, true);
+            Shader bitmap = Resources.Load<Shader>("Shaders/UIText");
+            if (bitmap == null) bitmap = Shader.Find("SanBuQi/UIText");
+            Material face = asset.material;
+            if (face != null && bitmap != null)
+            {
+                face.shader = bitmap;
+                if (asset.atlasTexture != null) face.SetTexture("_MainTex", asset.atlasTexture);
+            }
+            if (asset.atlasTextures != null)
+                foreach (Texture2D texture in asset.atlasTextures)
+                    if (texture != null)
+                    {
+                        texture.filterMode = FilterMode.Bilinear;
+                        texture.anisoLevel = 0;
+                        texture.wrapMode = TextureWrapMode.Clamp;
+                    }
+            bitmapFonts[pointSize] = asset;
+            return asset;
+        }
+
+        private void ClearBitmapFonts()
+        {
+            foreach (TMP_FontAsset asset in bitmapFonts.Values) ReleaseFontAsset(asset);
+            bitmapFonts.Clear();
+        }
+
+        private static void ReleaseFontAsset(TMP_FontAsset asset)
+        {
+            if (asset == null) return;
+            if (asset.atlasTextures != null)
+                foreach (Texture2D atlas in asset.atlasTextures)
+                    if (atlas != null) Destroy(atlas);
+            if (asset.material != null) Destroy(asset.material);
+            Destroy(asset);
         }
 
         private void OnDestroy()
         {
-            if (font == null) return;
-            foreach (Texture2D atlas in font.atlasTextures) Destroy(atlas);
-            Destroy(font.material); Destroy(font);
+            ReleaseReplayPlates();
+            ClearBitmapFonts();
         }
     }
 }

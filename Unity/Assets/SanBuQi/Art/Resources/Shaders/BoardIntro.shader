@@ -16,6 +16,7 @@ Shader "SanBuQi/BoardIntro"
         _HintDir ("Hint Dir", Float) = 0
         _HintShow ("Hint Show", Float) = 0
         _HintAlpha ("Hint Alpha", Float) = 0
+        _Opacity ("Opacity", Range(0, 1)) = 1
     }
 
     SubShader
@@ -70,6 +71,7 @@ Shader "SanBuQi/BoardIntro"
             float _HintDir;
             float _HintShow;
             float _HintAlpha;
+            float _Opacity;
 
             v2f vert(appdata_t v)
             {
@@ -296,6 +298,8 @@ Shader "SanBuQi/BoardIntro"
                 c.rgb += rim * float3(1.0, 0.8, 0.42) * c.a;
                 c.a *= shown;
                 c.rgb *= c.a;
+                c.rgb *= _Opacity;
+                c.a *= _Opacity;
                 return c;
             }
             ENDCG

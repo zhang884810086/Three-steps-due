@@ -89,6 +89,8 @@ namespace SanBuQi.Core
         public int steps;
         public long timeMs;
         public int lastDirection = -1;
+        // 第一排已经记满之后，又转向了几次。满 6 次才出现第二排。清空箭头后归零。
+        public int secondTurns;
         public bool dead;
         public string cause = "";
         public ulong randomState;

@@ -27,7 +27,7 @@ namespace SanBuQi.Tests
             long before = System.GC.GetTotalMemory(true);
             float started = Time.realtimeSinceStartup;
             hud.Initialize();
-            hud.Menu(1200, () => { }, null, null, () => { }, () => { }, () => { });
+            hud.Menu(1200, () => { }, null, null, "", () => { }, () => { }, () => { });
             var rows = new string[21];
             for (int y = 0; y < 21; y++) rows[y] = new string('.', 21);
             rows[10] = "..........S..........";

@@ -24,11 +24,11 @@
     "font_primary": "NotoSansCJKsc-Regular",
     "font_bold": "NotoSansCJKsc-Bold",
     "sizes": {
-      "display": 48,
-      "headline": 36,
-      "title": 28,
-      "body": 16,
-      "caption": 12
+      "display": 52,
+      "headline": 42,
+      "title": 34,
+      "body": 24,
+      "caption": 22
     }
   },
 

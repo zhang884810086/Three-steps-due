@@ -45,7 +45,7 @@ namespace SanBuQi.Core
             HungerSteps = 16,
             SettleCost = 8,
             LightPointCount = 4,
-            LightStay = 10,
+            LightStay = 20,
             DualRow = 1,
             DifficultyName = "困难"
         };

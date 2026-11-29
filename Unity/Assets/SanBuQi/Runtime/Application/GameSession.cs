@@ -15,6 +15,7 @@ namespace SanBuQi.Application
         private GameState state;
         private bool presenting;
         private int replayIndex;
+        private bool replayPlaying = true;
         private SessionMode resumeMode;
         public SessionMode Mode { get; private set; } = SessionMode.Menu;
         public string Notice { get; private set; } = "";
@@ -23,6 +24,28 @@ namespace SanBuQi.Application
         public bool HasRun { get; private set; }
         public bool HasReplay => repository.HasReplay;
         public bool IsReplay => replay != null;
+        public bool ReplayPlaying => replayPlaying;
+        public int ReplayLength => replay == null ? 0 : replay.commands.Count;
+        public bool TryReadReplay(out string mapName, out int score, out int steps)
+        {
+            mapName = "";
+            score = 0;
+            steps = 0;
+            if (!repository.HasReplay) return false;
+            try
+            {
+                RunRecord saved = repository.LoadReplay();
+                if (saved.current == null || saved.current.map == null) return false;
+                mapName = saved.current.map.name ?? "";
+                score = saved.current.score;
+                steps = saved.current.steps;
+                return true;
+            }
+            catch (Exception error) when (error is System.IO.InvalidDataException || error is System.IO.IOException || error is ArgumentException)
+            {
+                return false;
+            }
+        }
         public int BestScore { get; private set; }
         public bool CanAcceptInput => Mode == SessionMode.Playing && !presenting;
 
@@ -110,7 +133,11 @@ namespace SanBuQi.Application
         public void ReturnToMenu()
         {
             if (run != null && replay == null) PersistRun();
-            Mode = SessionMode.Menu; presenting = false;
+            replay = null;
+            replayIndex = 0;
+            replayPlaying = false;
+            presenting = false;
+            Mode = SessionMode.Menu;
         }
 
         // 回放时没有可保存的对局。返回值说明这次有没有真的写进回放槽。
@@ -122,12 +149,40 @@ namespace SanBuQi.Application
             return Notice.Length == 0;
         }
 
-        public void StartReplay()
+        public void DeleteReplay(int index)
         {
-            RunRecord loaded = repository.LoadReplay();
-            loaded.Validate();
-            replay = loaded.Copy(); state = replay.initial.Copy(); replayIndex = 0;
-            presenting = false; Notice = repository.Notice; Mode = SessionMode.Replay;
+            Notice = "";
+            TryPersist(() => repository.DeleteReplay(index));
+        }
+
+        public void SetReplayPlaying(bool playing) { replayPlaying = playing; }
+
+        public System.Collections.Generic.List<ReplayPick> ListReplays()
+        {
+            var picks = new System.Collections.Generic.List<ReplayPick>();
+            System.Collections.Generic.IReadOnlyList<RunRecord> records = repository.LoadReplays();
+            for (int i = 0; i < records.Count; i++)
+            {
+                GameState current = records[i].current;
+                if (current == null || current.map == null) continue;
+                picks.Add(new ReplayPick {
+                    Index = i, MapName = current.map.name ?? "", Score = current.score, Steps = current.steps, Map = current.map
+                });
+            }
+            return picks;
+        }
+
+        public void StartReplay(int index = 0)
+        {
+            System.Collections.Generic.IReadOnlyList<RunRecord> records = repository.LoadReplays();
+            if (index < 0 || index >= records.Count) throw new InvalidOperationException("没有这份回放。");
+            replay = records[index].Copy();
+            state = replay.initial.Copy();
+            replayIndex = 0;
+            replayPlaying = true;
+            presenting = false;
+            Notice = repository.Notice;
+            Mode = SessionMode.Replay;
         }
 
         public StepResult AdvanceReplay()
@@ -146,6 +201,26 @@ namespace SanBuQi.Application
             }
             replayIndex++; state = result.State.Copy(); presenting = true;
             return result;
+        }
+
+        public bool RewindReplay()
+        {
+            if (replay == null || Mode != SessionMode.Replay || presenting || replayIndex <= 0) return false;
+            replayIndex--;
+            state = replay.initial.Copy();
+            for (int i = 0; i < replayIndex; i++)
+            {
+                StepResult stepped = GameEngine.Step(state, replay.commands[i]);
+                if (!stepped.Accepted)
+                {
+                    Notice = "回放记录有误，无法继续播放。";
+                    Mode = SessionMode.ReplayFinished;
+                    return false;
+                }
+                state = stepped.State.Copy();
+            }
+            presenting = false;
+            return true;
         }
 
         private void PersistRun() => TryPersist(() => {

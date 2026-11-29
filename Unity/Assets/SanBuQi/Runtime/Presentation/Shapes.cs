@@ -18,6 +18,7 @@ namespace SanBuQi.Presentation
         // 以下图形一个单位宽，原点在中心。箭头朝上。
         public static Sprite Block => GetSpriteOrGenerate("block", (x, y) => 1);
         public static Sprite Tile => GetSpriteOrGenerate("tile", (x, y) => Edge(RoundedBox(x, y, .46f, .09f)));
+        public static Sprite BoardCell => GetSpriteOrGenerate("board-cell", (x, y) => Edge(RoundedBox(x, y, .5f, .012f)));
         public static Sprite Frame => GetSpriteOrGenerate("frame", (x, y) => Edge(Mathf.Abs(RoundedBox(x, y, .41f, .09f)) - .035f));
         public static Sprite Disc => GetSpriteOrGenerate("disc", (x, y) => Edge(Mathf.Sqrt(x * x + y * y) - .47f));
         public static Sprite Ring => GetSpriteOrGenerate("ring", (x, y) => Edge(Mathf.Abs(Mathf.Sqrt(x * x + y * y) - .40f) - .045f));

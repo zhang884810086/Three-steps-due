@@ -326,7 +326,7 @@ namespace SanBuQi.Tests
             Assert.AreNotEqual(state.position, state.lights[0]);
             StateAudit.Validate(state);
         }
-        [Test] public void HardDualRowFollowsTheRecordedRow()
+        [Test] public void HardDualRowAppearsAfterSixFullTurns()
         {
             var rules = new Rules {
                 dualRow = 1, initialLimit = 2, maximumLimit = 2, lightCount = 1,
@@ -334,31 +334,63 @@ namespace SanBuQi.Tests
             };
             GameState state = GameEngine.CreateGame(OpenMap(), rules, 5);
             state = GameEngine.Step(state, GameCommand.Right).State;
-            Assert.AreEqual(1, state.queue.Count);
-            Assert.AreEqual(1, state.secondQueue.Count);
-            Assert.AreEqual(Direction.Right, state.queue[0]);
+            state = GameEngine.Step(state, GameCommand.Up).State;
+            Assert.AreEqual(2, state.queue.Count);
+            Assert.AreEqual(0, state.secondQueue.Count);
+            Assert.AreEqual(0, state.secondTurns);
+            var turns = new[] { GameCommand.Left, GameCommand.Down, GameCommand.Right, GameCommand.Up };
+            for (int i = 0; i < GameEngine.SecondRowAfter; i++)
+            {
+                int pushes = 0;
+                StepResult stepped = GameEngine.Step(state, turns[i % turns.Length]);
+                foreach (GameEvent entry in stepped.Events)
+                    if (entry.Kind == EventKind.Pushed) pushes++;
+                state = stepped.State;
+                Assert.AreEqual(1, pushes);
+                Assert.AreEqual(0, state.secondQueue.Count);
+                Assert.IsTrue(stepped.Accepted);
+            }
+            Assert.AreEqual(GameEngine.SecondRowAfter, state.secondTurns);
+            Assert.IsTrue(GameEngine.SecondRowVisible(state));
             ulong random = state.randomState;
+            state = GameEngine.Step(state, GameCommand.Right).State;
+            Assert.AreEqual(1, state.secondQueue.Count);
+            Assert.AreNotEqual(random, state.randomState);
             Direction firstExtra = state.secondQueue[0];
             state = GameEngine.Step(state, GameCommand.Right).State;
             Assert.AreEqual(1, state.secondQueue.Count);
             Assert.AreEqual(firstExtra, state.secondQueue[0]);
-            Assert.AreEqual(random, state.randomState);
             state = GameEngine.Step(state, GameCommand.Up).State;
-            Assert.AreEqual(2, state.queue.Count);
             Assert.AreEqual(2, state.secondQueue.Count);
             Assert.AreNotEqual(firstExtra, state.secondQueue[1]);
             StateAudit.Validate(state);
 
             GameState blocked = state.Copy();
-            blocked.lastDirection = (int)Direction.Right;
+            blocked.lastDirection = (int)Direction.Left;
             string blockedHash = StateAudit.Fingerprint(blocked);
             Assert.IsFalse(GameEngine.Step(blocked, GameCommand.Up).Accepted);
             Assert.AreEqual(blockedHash, StateAudit.Fingerprint(blocked));
 
-            state = GameEngine.Step(state, GameCommand.Left).State;
+            int before = 0;
+            StepResult both = GameEngine.Step(state, GameCommand.Left);
+            foreach (GameEvent entry in both.Events)
+                if (entry.Kind == EventKind.Pushed) before++;
+            state = both.State;
+            Assert.AreEqual(2, before);
             Assert.AreEqual(2, state.queue.Count);
             Assert.AreEqual(2, state.secondQueue.Count);
-            Assert.AreNotEqual(state.secondQueue[0], state.secondQueue[1]);
+            StateAudit.Validate(state);
+
+            state.bonus = 0;
+            state.combo = 0;
+            state.score = state.collected = 8;
+            state.corners.Add(state.position);
+            state = GameEngine.Step(state, GameCommand.Settle).State;
+            Assert.AreEqual(0, state.queue.Count);
+            Assert.AreEqual(0, state.secondQueue.Count);
+            Assert.AreEqual(0, state.secondTurns);
+            Assert.AreEqual(0, state.score);
+            Assert.IsFalse(GameEngine.SecondRowVisible(state));
             StateAudit.Validate(state);
 
             GameState edge = GameEngine.CreateGame(OpenMap(), rules, 9);
@@ -374,6 +406,7 @@ namespace SanBuQi.Tests
 
             GameState easy = GameEngine.Step(GameEngine.CreateGame(OpenMap(), new Rules(), 3), GameCommand.Right).State;
             Assert.AreEqual(0, easy.secondQueue.Count);
+            Assert.AreEqual(0, easy.secondTurns);
             StateAudit.Validate(easy);
         }
         [Test] public void ConditionalLightIsEatenOnlyAlongItsArrow()
@@ -439,7 +472,7 @@ namespace SanBuQi.Tests
             Assert.AreEqual(16, session.Snapshot.rules.hungerSteps);
             Assert.AreEqual(1000, session.Snapshot.rules.initialRefreshMs);
             Assert.AreEqual(800, session.Snapshot.rules.fastRefreshMs);
-            Assert.AreEqual(10, session.Snapshot.rules.lightStay);
+            Assert.AreEqual(20, session.Snapshot.rules.lightStay);
             Assert.AreEqual(1, session.Snapshot.rules.dualRow);
             Assert.AreEqual(0, session.Snapshot.secondQueue.Count);
             Assert.AreEqual("hard", session.Snapshot.map.difficulty);
@@ -491,6 +524,38 @@ namespace SanBuQi.Tests
             Assert.AreEqual(save, File.ReadAllText(Path.Combine(directory, "run.json")));
             Assert.AreEqual(0, repository.LoadProfile().scores.Count);
         }
+        [Test] public void ReplaySummaryUpdatesWhenReplacedAndReplayStillMatches()
+        {
+            var repository = new FileRepository(directory);
+            GameSession session = Session(repository);
+            session.StartNewGame();
+            for (int i = 0; i < 4; i++) { session.Submit(GameCommand.Right); session.CompletePresentation(); }
+            Assert.IsTrue(session.SaveReplay());
+            Assert.IsTrue(session.TryReadReplay(out string map, out int score, out int steps));
+            Assert.AreEqual(session.Snapshot.map.name, map);
+            Assert.AreEqual(session.Snapshot.score, score);
+            Assert.AreEqual(4, steps);
+
+            session.StartNewGame();
+            session.Submit(GameCommand.Up);
+            session.CompletePresentation();
+            Assert.IsTrue(session.SaveReplay());
+            Assert.IsTrue(session.TryReadReplay(out map, out score, out steps));
+            Assert.AreEqual(session.Snapshot.map.name, map);
+            Assert.AreEqual(session.Snapshot.score, score);
+            Assert.AreEqual(1, steps);
+
+            string hash = StateAudit.Fingerprint(session.Snapshot);
+            session.StartReplay();
+            while (session.Mode == SessionMode.Replay)
+            {
+                session.AdvanceReplay();
+                session.CompletePresentation();
+            }
+            Assert.AreEqual(SessionMode.ReplayFinished, session.Mode);
+            Assert.AreEqual(1, session.Snapshot.steps);
+            Assert.AreEqual(hash, StateAudit.Fingerprint(session.Snapshot));
+        }
         [Test] public void CorruptRunStateIsRejected()
         {
             var repository = new FileRepository(directory); GameSession session = Session(repository); session.StartNewGame();
@@ -525,7 +590,9 @@ namespace SanBuQi.Tests
             public void SaveRun(RunRecord record) => inner.SaveRun(record);
             public RunRecord LoadRun() => inner.LoadRun();
             public void SaveReplay(RunRecord record) => inner.SaveReplay(record);
+            public void DeleteReplay(int index) => inner.DeleteReplay(index);
             public RunRecord LoadReplay() => inner.LoadReplay();
+            public System.Collections.Generic.IReadOnlyList<RunRecord> LoadReplays() => inner.LoadReplays();
             public PlayerProfile LoadProfile() => inner.LoadProfile();
             public void SaveProfile(PlayerProfile profile)
             {

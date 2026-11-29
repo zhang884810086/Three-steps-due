@@ -32,14 +32,19 @@ namespace SanBuQi.Core
             if (state.queue.Count > 0 && state.lastDirection < 0) throw new InvalidDataException("方向记录缺失。");
             if (state.rules.dualRow > 0)
             {
-                if (state.secondQueue == null || state.secondQueue.Count != state.queue.Count)
-                    throw new InvalidDataException("两排方向数量不一致。");
+                if (state.secondQueue == null || state.secondTurns < 0 || state.secondTurns > GameEngine.SecondRowAfter)
+                    throw new InvalidDataException("第二排出现进度无效。");
+                if (state.secondTurns < GameEngine.SecondRowAfter && state.secondQueue.Count > 0
+                    && state.secondQueue.Count != state.queue.Count)
+                    throw new InvalidDataException("第二排还没出现，不该有方向。");
+                if (state.secondQueue.Count > state.limit)
+                    throw new InvalidDataException("第二排方向太多。");
                 for (int i = 0; i < state.secondQueue.Count; i++)
                     if ((int)state.secondQueue[i] < 0 || (int)state.secondQueue[i] > 3 ||
                         (i > 0 && state.secondQueue[i] == state.secondQueue[i - 1]))
                         throw new InvalidDataException("第二排方向无效。");
             }
-            else if (state.secondQueue != null && state.secondQueue.Count > 0)
+            else if ((state.secondQueue != null && state.secondQueue.Count > 0) || state.secondTurns != 0)
                 throw new InvalidDataException("这局不该有第二排方向。");
             if (state.lights.Count + state.pending.Count != state.rules.lightCount ||
                 new HashSet<Cell>(state.lights).Count != state.lights.Count)

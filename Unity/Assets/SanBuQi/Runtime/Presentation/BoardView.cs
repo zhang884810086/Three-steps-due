@@ -174,6 +174,24 @@ namespace SanBuQi.Presentation
             FinishIntro();
         }
 
+        // 停掉走子、撞墙和入场，直接画到这一步的终态。
+        public void CutTo(GameState state)
+        {
+            SkipIntro();
+            StopAllCoroutines();
+            if (root != null)
+            {
+                for (int i = root.childCount - 1; i >= 0; i--)
+                {
+                    Transform child = root.GetChild(i);
+                    if (child.name == "Impact" || child.name == "Collected") Destroy(child.gameObject);
+                }
+                root.localPosition = Vector3.zero;
+            }
+            if (player != null) player.localScale = Vector3.one;
+            if (state != null) Sync(state, false);
+        }
+
         private void FinishIntro()
         {
             intro = null;

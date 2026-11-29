@@ -17,7 +17,14 @@ namespace SanBuQi.Core
             }
         }
 
+        public const int SecondRowAfter = 6;
+
         public static Direction Opposite(Direction direction) => (Direction)((int)direction ^ 1);
+
+        // 第二排在第一排记满后再转向 6 次才出现。旧存档里已经有第二排的，保持显示。
+        public static bool SecondRowVisible(GameState state) =>
+            state.rules.dualRow > 0 && (state.secondTurns >= SecondRowAfter
+                || (state.secondQueue != null && state.secondQueue.Count > 0));
 
         // 真提示与顶部箭头同向。假提示固定偏开，不会碰巧变成真的。
         public static Direction ShownHint(bool honest, Cell cell, Direction real)
@@ -86,6 +93,7 @@ namespace SanBuQi.Core
                 state.settles++;
                 state.queue.Clear();
                 if (state.secondQueue != null) state.secondQueue.Clear();
+                state.secondTurns = 0;
                 state.lastDirection = -1;
                 events.Add(new GameEvent(EventKind.Settled, state.position, state.position));
             }
@@ -97,6 +105,7 @@ namespace SanBuQi.Core
                 bool turn = state.lastDirection != (int)direction;
                 bool armed = state.queue.Count == state.limit;
                 bool align = armed && turn && direction == state.queue[0];
+                bool secondLive = SecondRowVisible(state);
                 // 这一步看到的箭头，以移动前的队头为准。推的过程中队头会换，条件不能跟着变。
                 Direction? shownReal = state.queue.Count == 0 ? (Direction?)null : Opposite(state.queue[0]);
                 Segment(state, direction, EventKind.Moved, events, shownReal);
@@ -105,7 +114,7 @@ namespace SanBuQi.Core
                 {
                     Direction debt = state.queue[0];
                     state.queue.RemoveAt(0);
-                    bool second = HasSecond(state);
+                    bool second = secondLive && state.secondQueue != null && state.secondQueue.Count == state.limit;
                     Direction extra = default;
                     if (second)
                     {
@@ -126,7 +135,10 @@ namespace SanBuQi.Core
                     if (state.rules.dualRow > 0)
                     {
                         if (state.secondQueue == null) state.secondQueue = new List<Direction>();
-                        state.secondQueue.Add(PickSecond(state));
+                        if (secondLive)
+                            state.secondQueue.Add(PickSecond(state));
+                        else if (armed)
+                            state.secondTurns = Math.Min(SecondRowAfter, state.secondTurns + 1);
                     }
                     state.corners.Add(start);
                 }
@@ -149,10 +161,6 @@ namespace SanBuQi.Core
             return new StepResult(state, true, "", events);
         }
 
-        private static bool HasSecond(GameState state) =>
-            state.rules.dualRow > 0 && state.secondQueue != null && state.secondQueue.Count > 0;
-
-        // 第二排只避开自己的队尾。不看墙，也不参与这一步会不会被拒绝。
         private static Direction PickSecond(GameState state)
         {
             int forbidden = state.secondQueue.Count == 0 ? -1 : (int)state.secondQueue[state.secondQueue.Count - 1];

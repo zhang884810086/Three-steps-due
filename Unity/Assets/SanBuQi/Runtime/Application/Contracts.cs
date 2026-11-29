@@ -35,6 +35,22 @@ namespace SanBuQi.Application
     }
 
     [Serializable]
+    public sealed class ReplayLibrary
+    {
+        public int formatVersion = 1;
+        public List<RunRecord> items = new List<RunRecord>();
+    }
+
+    public sealed class ReplayPick
+    {
+        public int Index;
+        public string MapName;
+        public int Score;
+        public int Steps;
+        public MapDefinition Map;
+    }
+
+    [Serializable]
     public sealed class ScoreEntry
     {
         public string runId;
@@ -83,7 +99,9 @@ namespace SanBuQi.Application
         void SaveRun(RunRecord record);
         RunRecord LoadRun();
         void SaveReplay(RunRecord record);
+        void DeleteReplay(int index);
         RunRecord LoadReplay();
+        IReadOnlyList<RunRecord> LoadReplays();
         PlayerProfile LoadProfile();
         void SaveProfile(PlayerProfile profile);
     }
