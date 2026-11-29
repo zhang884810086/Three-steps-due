@@ -120,5 +120,7 @@ namespace SanBuQi.Application
         void DownloadRanks(string steamName, Action<IReadOnlyList<PublicRank>> done);
         // 一局里的新最佳才上传。Steam 每个玩家每块榜只保留一个分数。
         void SubmitRank(string steamName, int score, int secondary);
+        // 传入这一步已经达成的成就。平台自己去掉解锁过的，并控制上报频率。
+        void OfferAchievements(IReadOnlyList<string> ids);
     }
 }

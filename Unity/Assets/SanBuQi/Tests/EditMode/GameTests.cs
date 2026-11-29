@@ -536,6 +536,56 @@ namespace SanBuQi.Tests
             Assert.IsTrue(shown[1].CanWatch);
             Assert.AreEqual("other", shown[0].AccountId);
         }
+        [Test] public void AchievementsFollowTheRunAndKeepModesApart()
+        {
+            var state = new GameState {
+                map = new MapDefinition { difficulty = "standard", rows = new[] { "." } },
+                rules = GameRules.Standard.ToRules(),
+                collected = 1, settles = 1, bonus = 1, score = 20, steps = 100
+            };
+            List<string> standard = Achievements.Earned(state);
+            CollectionAssert.Contains(standard, Achievements.Light);
+            CollectionAssert.Contains(standard, Achievements.Score20);
+            CollectionAssert.DoesNotContain(standard, Achievements.Hard);
+            CollectionAssert.DoesNotContain(standard, Achievements.Thousand);
+            state.map.difficulty = "hard";
+            state.rules = GameRules.Hard.ToRules();
+            state.score = 30;
+            state.steps = 1;
+            state.secondTurns = GameEngine.SecondRowAfter;
+            List<string> hard = Achievements.Earned(state);
+            CollectionAssert.Contains(hard, Achievements.Hard);
+            CollectionAssert.Contains(hard, Achievements.HardScore);
+            CollectionAssert.Contains(hard, Achievements.Second);
+            CollectionAssert.DoesNotContain(hard, Achievements.Extreme);
+            state.rules = GameRules.Extreme.ToRules();
+            state.score = 10;
+            state.steps = 100;
+            List<string> extreme = Achievements.Earned(state);
+            CollectionAssert.Contains(extreme, Achievements.Extreme);
+            CollectionAssert.Contains(extreme, Achievements.ExtremeScore);
+            CollectionAssert.Contains(extreme, Achievements.ExtremeSteps);
+            CollectionAssert.DoesNotContain(extreme, Achievements.Hard);
+            CollectionAssert.DoesNotContain(hard, Achievements.Hard100);
+            CollectionAssert.DoesNotContain(extreme, Achievements.Extreme100);
+            state.rules = GameRules.Hard.ToRules();
+            state.score = 500;
+            state.steps = 2000;
+            state.dead = false;
+            List<string> genius = Achievements.Earned(state);
+            CollectionAssert.Contains(genius, Achievements.Hard100);
+            CollectionAssert.Contains(genius, Achievements.Hard500);
+            CollectionAssert.Contains(genius, Achievements.Steps2000);
+            CollectionAssert.DoesNotContain(genius, Achievements.Extreme500);
+            state.dead = true;
+            CollectionAssert.DoesNotContain(Achievements.Earned(state), Achievements.Steps2000);
+            state.rules = GameRules.Extreme.ToRules();
+            state.dead = false;
+            List<string> ultimate = Achievements.Earned(state);
+            CollectionAssert.Contains(ultimate, Achievements.Extreme100);
+            CollectionAssert.Contains(ultimate, Achievements.Extreme500);
+            CollectionAssert.DoesNotContain(ultimate, Achievements.Hard500);
+        }
         private static RunRecord DeadRun(string id, string mapId, string mapName, int health, int score, int steps)
         {
             MapDefinition map = OpenMap(mapId);

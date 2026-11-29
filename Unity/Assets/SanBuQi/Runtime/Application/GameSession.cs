@@ -115,6 +115,7 @@ namespace SanBuQi.Application
             Notice = repository.Notice; Mode = SessionMode.Playing;
             windowRecorded = loaded.current.steps >= Rankings.Window;
             RankNotes.Clear();
+            OfferAchievements();
         }
 
         public StepResult Submit(GameCommand command)
@@ -128,6 +129,7 @@ namespace SanBuQi.Application
             run.current = state.Copy(); run.finalHash = StateAudit.Fingerprint(state);
             presenting = true;
             PersistRun();
+            OfferAchievements();
             if (state.dead)
             {
                 Mode = SessionMode.Finished;
@@ -361,6 +363,12 @@ namespace SanBuQi.Application
             if (ranks.Count > 1 && ranks[1] == 1) PublishBest(board, Rankings.Steps);
             if (ranks.Count > 2 && ranks[2] == 1) PublishBest(board, Rankings.WindowBoard);
         });
+
+        private void OfferAchievements()
+        {
+            if (platform == null || replay != null) return;
+            platform.OfferAchievements(Achievements.Earned(state));
+        }
 
         private void PublishBest(LeaderboardFile file, string boardKind)
         {

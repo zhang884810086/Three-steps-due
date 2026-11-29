@@ -24,9 +24,12 @@ namespace SanBuQi.Platform
         private readonly CallResult<LeaderboardScoreUploaded_t> uploadCall;
         private readonly Dictionary<string, SteamLeaderboard_t> handles = new Dictionary<string, SteamLeaderboard_t>();
         private readonly Queue<Job> jobs = new Queue<Job>();
+        private readonly HashSet<string> unlocked = new HashSet<string>();
         private Job current;
         private bool busy;
         private bool initialized;
+        private bool statsDirty;
+        private long nextStore;
 
         public string AccountId { get; private set; }
         public bool OverlayActive { get; private set; }
@@ -46,7 +49,41 @@ namespace SanBuQi.Platform
             uploadCall = CallResult<LeaderboardScoreUploaded_t>.Create(OnUploaded);
         }
 
-        public void Tick() { if (initialized) SteamAPI.RunCallbacks(); }
+        public void Tick()
+        {
+            if (!initialized) return;
+            SteamAPI.RunCallbacks();
+            TryStore(false);
+        }
+
+        // SetAchievement 只写在本机。StoreStats 才通知 Steam，弹窗也发生在这一次。
+        // 太频繁会被拒绝，所以成功之后至少隔 10 分钟再写。退出时再尝试一次。
+        public void OfferAchievements(IReadOnlyList<string> ids)
+        {
+            if (!initialized || ids == null) return;
+            foreach (string id in ids)
+            {
+                if (string.IsNullOrEmpty(id) || unlocked.Contains(id)) continue;
+                if (!SteamUserStats.GetAchievement(id, out bool achieved)) continue;
+                if (!achieved && !SteamUserStats.SetAchievement(id)) continue;
+                unlocked.Add(id);
+                if (!achieved) statsDirty = true;
+            }
+            TryStore(false);
+        }
+
+        private void TryStore(bool exiting)
+        {
+            if (!initialized || !statsDirty) return;
+            long now = DateTime.UtcNow.Ticks;
+            if (!exiting && now < nextStore) return;
+            if (SteamUserStats.StoreStats())
+            {
+                statsDirty = false;
+                nextStore = now + TimeSpan.FromMinutes(10).Ticks;
+            }
+            else nextStore = now + TimeSpan.FromMinutes(1).Ticks;
+        }
 
         // 下载只取当前榜的前 100 名。分数是一个 int32，附带的整数最多 64 个，这里只放另一项成绩。
         // 回放不放进榜的详情，也不在刷新时重写 Steam 云文件。上传只用 KeepBest，而且只在新最佳时调用。
@@ -138,6 +175,7 @@ namespace SanBuQi.Platform
 
         public void Dispose()
         {
+            TryStore(true);
             overlay?.Dispose();
             findCall?.Dispose();
             downloadCall?.Dispose();

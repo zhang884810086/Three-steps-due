@@ -12,6 +12,7 @@ namespace SanBuQi.Platform
         public void Tick() { }
         public void DownloadRanks(string steamName, Action<IReadOnlyList<PublicRank>> done) { }
         public void SubmitRank(string steamName, int score, int secondary) { }
+        public void OfferAchievements(IReadOnlyList<string> ids) { }
         public void Dispose() { }
     }
 }
