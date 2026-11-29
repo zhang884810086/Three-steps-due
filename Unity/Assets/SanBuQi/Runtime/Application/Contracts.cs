@@ -102,6 +102,10 @@ namespace SanBuQi.Application
         void DeleteReplay(int index);
         RunRecord LoadReplay();
         IReadOnlyList<RunRecord> LoadReplays();
+        LeaderboardFile LoadLeaderboard();
+        void SaveLeaderboard(LeaderboardFile file);
+        PublicBoardFile LoadPublicBoards();
+        void SavePublicBoards(PublicBoardFile file);
         PlayerProfile LoadProfile();
         void SaveProfile(PlayerProfile profile);
     }
@@ -110,6 +114,11 @@ namespace SanBuQi.Application
     {
         string AccountId { get; }
         bool OverlayActive { get; }
+        bool RankOnline { get; }
         void Tick();
+        // 只下载当前这一块榜的前 100 名。调用方自己守 30 分钟，这里不再轮询。
+        void DownloadRanks(string steamName, Action<IReadOnlyList<PublicRank>> done);
+        // 一局里的新最佳才上传。Steam 每个玩家每块榜只保留一个分数。
+        void SubmitRank(string steamName, int score, int secondary);
     }
 }

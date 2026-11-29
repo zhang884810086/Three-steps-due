@@ -50,6 +50,18 @@ namespace SanBuQi.Core
             DifficultyName = "困难"
         };
 
+        // 与困难相同，只剩 1 点生命。
+        public static GameRules Extreme
+        {
+            get
+            {
+                GameRules rules = Hard;
+                rules.InitialHealth = 1;
+                rules.DifficultyName = "极限";
+                return rules;
+            }
+        }
+
         /// <summary>
         /// 标准模式规则（保持原有参数）
         /// </summary>

@@ -45,7 +45,15 @@ namespace SanBuQi.Presentation
             hud = new GameObject("HUD").AddComponent<GameHud>();
             hud.transform.SetParent(transform);
             hud.Initialize();
-            if (SceneManager.GetActiveScene().name == "Replay")
+            if (SceneManager.GetActiveScene().name == "Ranks")
+            {
+                session.NoteRankStatus();
+                hud.Ranks(session.RankMode, session.RankMapId, session.RankBoard, session.RankStatus, session.RankedMaps(), session.RankRows(),
+                    runId => Go(() => session.StartLeaderboardReplay(runId)),
+                    (mode, map, board) => { session.RankMode = mode; session.RankMapId = map; session.RankBoard = board; RebuildHud(); },
+                    ToMenu);
+            }
+            else if (SceneManager.GetActiveScene().name == "Replay")
             {
                 hud.ReplayLibrary(session.ListReplays(), index => Go(() => session.StartReplay(index)), ConfirmDeleteReplay, ToMenu);
             }
@@ -55,6 +63,7 @@ namespace SanBuQi.Presentation
                     session.HasRun ? (Action)(() => Go(session.ContinueGame)) : null,
                     session.HasReplay ? (Action)(() => navigate("Replay")) : null,
                     "",
+                    () => navigate("Ranks"),
                     () => Settings(null), () => Help(null), UnityEngine.Application.Quit);
             }
             else
@@ -66,7 +75,7 @@ namespace SanBuQi.Presentation
                     board.transform.SetParent(transform);
                     board.Initialize(state);
                 }
-                hud.Game(state, session.IsReplay, session.IsReplay ? (Action)ToggleReplay : Pause, () => Submit(GameCommand.Settle), SaveReplay, CycleSpeed, StepBack, StepForward, session.IsReplay ? (Action)ToReplayList : null);
+                hud.Game(state, session.IsReplay, session.IsReplay ? (Action)ToggleReplay : Pause, () => Submit(GameCommand.Settle), SaveReplay, CycleSpeed, StepBack, StepForward, session.IsReplay ? (Action)ToReplayList : null, session.RankingReplay ? UiText.Get("rank.back") : null);
                 hud.UpdateState(state, bestBefore);
                 if (session.IsReplay) hud.SetReplayProgress(state.steps, session.ReplayLength);
                 hud.SetSpeed(replaySpeed);
@@ -78,6 +87,17 @@ namespace SanBuQi.Presentation
             hud.SetNotice(lastNotice);
         }
 
+        private float nextRankCheck;
+        private void RefreshRanksView()
+        {
+            if (Time.unscaledTime < nextRankCheck) return;
+            nextRankCheck = Time.unscaledTime + 1f;
+            session.RefreshPublicRanks(() =>
+            {
+                if (this != null && SceneManager.GetActiveScene().name == "Ranks") RebuildHud();
+            });
+        }
+
         private string SettleKey => string.Equals(settings.bindings[4], "<Keyboard>/space", StringComparison.OrdinalIgnoreCase)
             ? "空格" : input.BindingName(4);
 
@@ -87,6 +107,7 @@ namespace SanBuQi.Presentation
             // 标题界面没有棋盘。换场景前模式可能已经变成回放，这里不能去演。
             if (board == null)
             {
+                if (SceneManager.GetActiveScene().name == "Ranks") RefreshRanksView();
                 if (hud.ModalOpen && input.PausePressed) escape?.Invoke();
                 if (session.Notice != lastNotice) { lastNotice = session.Notice; hud.SetNotice(lastNotice); }
                 return;
@@ -203,10 +224,17 @@ namespace SanBuQi.Presentation
 
         private void ToReplayList()
         {
+            bool ranking = session.RankingReplay;
             enabled = false;
             if (playback != null) StopCoroutine(playback);
             session.ReturnToMenu();
-            navigate("Replay");
+            navigate(ranking ? "Ranks" : "Replay");
+        }
+
+        private void RebuildHud()
+        {
+            if (hud != null) Destroy(hud.gameObject);
+            BuildHud();
         }
         private void Close() { hud.CloseModal(); escape = null; closedAtFrame = Time.frameCount; }
 
@@ -229,6 +257,8 @@ namespace SanBuQi.Presentation
             hud.DifficultyOption(UiText.Get("menu.easy"), UiText.Get("menu.easyBody"), () => Go(session.StartNewGame), true);
             hud.DifficultyOption(UiText.Get("menu.hard"), UiText.Get("menu.hardBody"),
                 () => Go(() => session.StartNewGameForDifficulty("hard")), false, true);
+            hud.DifficultyOption(UiText.Get("menu.extreme"), UiText.Get("menu.extremeBody"),
+                () => Go(() => session.StartNewGameForDifficulty("extreme")), false, true);
             hud.ModalButton(UiText.Get("menu.back"), leave);
         }
 
@@ -248,7 +278,7 @@ namespace SanBuQi.Presentation
             if (!session.IsReplay) hud.ModalButton(UiText.Get("game.restart"), ConfirmRestart);
             hud.ModalButton(UiText.Get("menu.settings"), () => Settings(PauseMenu));
             hud.ModalButton(UiText.Get("menu.help"), () => Help(PauseMenu));
-            if (session.IsReplay) hud.ModalButton(UiText.Get("replay.leave"), ToReplayList);
+            if (session.IsReplay) hud.ModalButton(session.RankingReplay ? UiText.Get("rank.back") : UiText.Get("replay.leave"), ToReplayList);
             else hud.ModalButton(UiText.Get("menu.main"), ToMenu);
         }
 
@@ -271,12 +301,14 @@ namespace SanBuQi.Presentation
                 hud.OpenModal(UiText.Get("replay.ended"));
                 hud.ResultSummary(state, false);
                 hud.ModalButton(UiText.Get("replay.again"), () => Go(() => session.StartReplay()), true);
-                hud.ModalButton(UiText.Get("replay.leave"), ToReplayList);
+                hud.ModalButton(session.RankingReplay ? UiText.Get("rank.back") : UiText.Get("replay.leave"), ToReplayList);
             }
             else
             {
                 hud.OpenModal(UiText.Get("game.ended"));
                 hud.ResultSummary(state, state.score > bestBefore);
+                foreach (string note in session.RankNotes)
+                    hud.ModalText(note, 36);
                 hud.ModalButton(UiText.Get("game.again"), () => ChooseDifficulty(EndMenu), true);
                 hud.ModalButton(UiText.Get("replay.save"), SaveReplay);
                 hud.ModalButton(UiText.Get("menu.main"), ToMenu);

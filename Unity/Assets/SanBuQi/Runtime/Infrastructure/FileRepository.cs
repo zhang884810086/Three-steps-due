@@ -46,6 +46,14 @@ namespace SanBuQi.Infrastructure
         }
         public RunRecord LoadReplay() => store.Load<RunRecord>("replay.json", item => item.Validate());
         public IReadOnlyList<RunRecord> LoadReplays() => LoadLibrary().items;
+        public LeaderboardFile LoadLeaderboard() => store.Exists("leaderboards.json")
+            ? store.Load<LeaderboardFile>("leaderboards.json", ValidateLeaderboard)
+            : new LeaderboardFile();
+        public void SaveLeaderboard(LeaderboardFile file) => store.Save("leaderboards.json", file, ValidateLeaderboard);
+        public PublicBoardFile LoadPublicBoards() => store.Exists("public-boards.json")
+            ? store.Load<PublicBoardFile>("public-boards.json", ValidatePublicBoards)
+            : new PublicBoardFile();
+        public void SavePublicBoards(PublicBoardFile file) => store.Save("public-boards.json", file, ValidatePublicBoards);
         public PlayerProfile LoadProfile() => store.Exists("profile.json") ? store.Load<PlayerProfile>("profile.json", ValidateProfile) : new PlayerProfile();
         public void SaveProfile(PlayerProfile profile) => store.Save("profile.json", profile, ValidateProfile);
         private static void ValidateProfile(PlayerProfile profile)
@@ -64,6 +72,37 @@ namespace SanBuQi.Infrastructure
             {
                 if (item == null) throw new InvalidDataException("回放列表无效。");
                 item.Validate();
+            }
+        }
+        private static void ValidateLeaderboard(LeaderboardFile file)
+        {
+            if (file == null || file.formatVersion != 1 || file.entries == null)
+                throw new InvalidDataException("排行榜格式无效。");
+            var counts = new Dictionary<string, int>();
+            foreach (RankEntry entry in file.entries)
+            {
+                if (entry == null || string.IsNullOrEmpty(entry.runId) || string.IsNullOrEmpty(entry.mapId) ||
+                    (entry.mode != "hard" && entry.mode != "extreme") ||
+                    (entry.board != Rankings.Score && entry.board != Rankings.Steps && entry.board != Rankings.WindowBoard) ||
+                    entry.score < 0 || entry.steps < 0 || entry.replay == null)
+                    throw new InvalidDataException("排行榜记录无效。");
+                entry.replay.Validate();
+                string key = entry.mode + "/" + entry.mapId + "/" + entry.board;
+                counts.TryGetValue(key, out int count);
+                counts[key] = count + 1;
+                if (counts[key] > Rankings.Capacity) throw new InvalidDataException("排行榜超过 100 条。");
+            }
+        }
+        private static void ValidatePublicBoards(PublicBoardFile file)
+        {
+            if (file == null || file.formatVersion != 1 || file.boards == null)
+                throw new InvalidDataException("排行榜缓存无效。");
+            foreach (PublicBoardCache board in file.boards)
+            {
+                if (board == null || string.IsNullOrEmpty(board.key) || board.rows == null || board.rows.Count > Rankings.Capacity)
+                    throw new InvalidDataException("排行榜缓存无效。");
+                foreach (RankRow row in board.rows)
+                    if (row == null || row.Score < 0 || row.Steps < 0) throw new InvalidDataException("排行榜缓存无效。");
             }
         }
     }

@@ -23,7 +23,7 @@ namespace SanBuQi.Editor
             Directory.CreateDirectory(SceneRoot);
             string package = "Library/PackageCache/com.unity.textmeshpro@3.0.7/Package Resources/TMP Essential Resources.unitypackage";
             if (!Directory.Exists("Assets/TextMesh Pro/Resources") && File.Exists(package)) AssetDatabase.ImportPackage(package, false);
-            foreach (string sceneName in new[] { "Boot", "Frontend", "Game", "Replay" })
+            foreach (string sceneName in new[] { "Boot", "Frontend", "Game", "Replay", "Ranks" })
             {
                 string path = SceneRoot + sceneName + ".unity";
                 if (File.Exists(path)) continue;
@@ -35,7 +35,8 @@ namespace SanBuQi.Editor
                 new EditorBuildSettingsScene(SceneRoot + "Boot.unity", true),
                 new EditorBuildSettingsScene(SceneRoot + "Frontend.unity", true),
                 new EditorBuildSettingsScene(SceneRoot + "Game.unity", true),
-                new EditorBuildSettingsScene(SceneRoot + "Replay.unity", true)
+                new EditorBuildSettingsScene(SceneRoot + "Replay.unity", true),
+                new EditorBuildSettingsScene(SceneRoot + "Ranks.unity", true)
             };
             PlayerSettings.companyName = "SanBuQi";
             PlayerSettings.productName = "三步棋";
@@ -104,7 +105,7 @@ namespace SanBuQi.Editor
                 string output = Path.GetFullPath("../Builds/" + (steam ? "Steam" : "Windows") + "/SanBuQi.exe");
                 Directory.CreateDirectory(Path.GetDirectoryName(output));
                 BuildReport result = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
-                    scenes = new[] { SceneRoot + "Boot.unity", SceneRoot + "Frontend.unity", SceneRoot + "Game.unity", SceneRoot + "Replay.unity" },
+                    scenes = new[] { SceneRoot + "Boot.unity", SceneRoot + "Frontend.unity", SceneRoot + "Game.unity", SceneRoot + "Replay.unity", SceneRoot + "Ranks.unity" },
                     target = BuildTarget.StandaloneWindows64, locationPathName = output, options = BuildOptions.None
                 });
                 if (result.summary.result != BuildResult.Succeeded) throw new BuildFailedException("Windows 构建失败。");

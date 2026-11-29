@@ -43,7 +43,7 @@ namespace SanBuQi.Bootstrap
                 { settings = new PlayerSettings(); startupNotice = error.Message; }
                 byte[] seedBytes = new byte[8];
                 using (var random = System.Security.Cryptography.RandomNumberGenerator.Create()) random.GetBytes(seedBytes);
-                session = new GameSession(catalog, rules, repository, BitConverter.ToUInt64(seedBytes, 0));
+                session = new GameSession(catalog, rules, repository, BitConverter.ToUInt64(seedBytes, 0), platform);
                 Screen.fullScreen = settings.fullscreen;
                 SceneManager.sceneLoaded += OnSceneLoaded;
 #if UNITY_EDITOR

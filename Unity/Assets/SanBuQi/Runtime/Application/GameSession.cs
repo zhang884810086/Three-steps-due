@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using SanBuQi.Core;
 
 namespace SanBuQi.Application
@@ -8,6 +9,7 @@ namespace SanBuQi.Application
         private readonly MapCatalog catalog;
         private readonly Rules rules;
         private readonly IGameRepository repository;
+        private readonly IPlatformServices platform;
         private Pcg32 mapRandom;
         private Pcg32 seedRandom;
         private RunRecord run;
@@ -15,6 +17,14 @@ namespace SanBuQi.Application
         private GameState state;
         private bool presenting;
         private int replayIndex;
+        private bool windowRecorded;
+        private bool rankRequest;
+        private PublicBoardFile publicBoards;
+        public string RankMode { get; set; } = "hard";
+        public string RankMapId { get; set; }
+        public string RankBoard { get; set; } = Rankings.Score;
+        public List<string> RankNotes { get; } = new List<string>();
+        public string RankStatus { get; private set; } = "";
         private bool replayPlaying = true;
         private SessionMode resumeMode;
         public SessionMode Mode { get; private set; } = SessionMode.Menu;
@@ -49,9 +59,9 @@ namespace SanBuQi.Application
         public int BestScore { get; private set; }
         public bool CanAcceptInput => Mode == SessionMode.Playing && !presenting;
 
-        public GameSession(MapCatalog catalog, Rules rules, IGameRepository repository, ulong seed)
+        public GameSession(MapCatalog catalog, Rules rules, IGameRepository repository, ulong seed, IPlatformServices platform = null)
         {
-            this.catalog = catalog; this.rules = rules.Copy(); this.repository = repository;
+            this.catalog = catalog; this.rules = rules.Copy(); this.repository = repository; this.platform = platform;
             mapRandom = new Pcg32(seed, 11);
             seedRandom = new Pcg32(seed, 29);
             TryPersist(() => BestScore = repository.LoadProfile().BestScore);
@@ -75,9 +85,11 @@ namespace SanBuQi.Application
         /// </summary>
         public void StartNewGameForDifficulty(string difficulty)
         {
-            MapDefinition map = catalog.SelectForDifficulty(ref mapRandom, difficulty);
+            string pool = difficulty == "extreme" ? "hard" : difficulty;
+            MapDefinition map = catalog.SelectForDifficulty(ref mapRandom, pool);
             ulong seed = ((ulong)seedRandom.Next() << 32) | seedRandom.Next();
-            Rules selected = difficulty == "hard" ? GameRules.Hard.ToRules() : rules;
+            Rules selected = difficulty == "extreme" ? GameRules.Extreme.ToRules()
+                : difficulty == "hard" ? GameRules.Hard.ToRules() : rules;
             Start(map, selected, seed);
         }
 
@@ -89,6 +101,8 @@ namespace SanBuQi.Application
             run = new RunRecord { runId = Guid.NewGuid().ToString("N"), initial = state.Copy(),
                 current = state.Copy(), finalHash = StateAudit.Fingerprint(state) };
             replay = null; presenting = false; Notice = ""; Mode = SessionMode.Playing; HasRun = true;
+            windowRecorded = false;
+            RankNotes.Clear();
             PersistRun();
         }
 
@@ -99,6 +113,8 @@ namespace SanBuQi.Application
             if (loaded.current.dead) throw new InvalidOperationException("上一局已经结束了，请开一局新的。");
             run = loaded.Copy(); state = loaded.current.Copy(); replay = null; presenting = false;
             Notice = repository.Notice; Mode = SessionMode.Playing;
+            windowRecorded = loaded.current.steps >= Rankings.Window;
+            RankNotes.Clear();
         }
 
         public StepResult Submit(GameCommand command)
@@ -138,7 +154,10 @@ namespace SanBuQi.Application
             replayPlaying = false;
             presenting = false;
             Mode = SessionMode.Menu;
+            RankingReplay = false;
         }
+
+        public bool RankingReplay { get; private set; }
 
         // 回放时没有可保存的对局。返回值说明这次有没有真的写进回放槽。
         public bool SaveReplay()
@@ -176,13 +195,99 @@ namespace SanBuQi.Application
         {
             System.Collections.Generic.IReadOnlyList<RunRecord> records = repository.LoadReplays();
             if (index < 0 || index >= records.Count) throw new InvalidOperationException("没有这份回放。");
-            replay = records[index].Copy();
+            BeginReplay(records[index].Copy());
+            RankingReplay = false;
+        }
+
+        public void StartLeaderboardReplay(string runId)
+        {
+            RunRecord record = Rankings.Replay(repository.LoadLeaderboard(), RankMode, RankMapId, RankBoard, runId);
+            if (record == null) throw new InvalidOperationException("没有这份回放。");
+            BeginReplay(record.Copy());
+            RankingReplay = true;
+        }
+
+        private void BeginReplay(RunRecord record)
+        {
+            replay = record;
             state = replay.initial.Copy();
             replayIndex = 0;
             replayPlaying = true;
             presenting = false;
             Notice = repository.Notice;
             Mode = SessionMode.Replay;
+        }
+
+        public List<RankMap> RankedMaps()
+        {
+            var maps = new List<RankMap>();
+            foreach (MapDefinition map in catalog.GetMapsForDifficulty("hard"))
+                maps.Add(new RankMap { Id = map.id, Name = string.IsNullOrEmpty(map.name) ? map.id : map.name });
+            if (string.IsNullOrEmpty(RankMapId) && maps.Count > 0) RankMapId = maps[0].Id;
+            return maps;
+        }
+
+        public List<RankRow> RankRows()
+        {
+            List<RankRow> local = Rankings.Rows(repository.LoadLeaderboard(), RankMode, RankMapId, RankBoard);
+            if (platform == null || !platform.RankOnline) return local;
+            PublicBoardCache cache = FindCache(RankKey());
+            if (cache == null || cache.fetchedAt <= 0) return local;
+            return Rankings.Show(cache.rows, local, platform.AccountId, RankBoard);
+        }
+
+        public void NoteRankStatus()
+        {
+            if (platform == null || !platform.RankOnline || string.IsNullOrEmpty(RankMapId)) { RankStatus = ""; return; }
+            if (rankRequest) { RankStatus = "正在向 Steam 更新"; return; }
+            PublicBoardCache cache = FindCache(RankKey());
+            RankStatus = StatusText(cache == null ? 0 : cache.fetchedAt);
+        }
+
+        public void RefreshPublicRanks(Action changed)
+        {
+            if (platform == null || !platform.RankOnline || string.IsNullOrEmpty(RankMapId)) { RankStatus = ""; return; }
+            string key = RankKey();
+            PublicBoardCache cache = FindCache(key);
+            long fetched = cache == null ? 0 : cache.fetchedAt;
+            long hold = cache == null ? 0 : cache.holdUntil;
+            if (rankRequest) return;
+            if (!Rankings.Due(fetched, hold, DateTime.UtcNow))
+            {
+                RankStatus = StatusText(fetched);
+                return;
+            }
+            rankRequest = true;
+            string board = RankBoard;
+            RankStatus = "正在向 Steam 更新";
+            changed?.Invoke();
+            platform.DownloadRanks(Rankings.SteamName(RankMode, RankMapId, board), rows =>
+            {
+                rankRequest = false;
+                PublicBoardCache saved = FindCache(key) ?? AddCache(key);
+                if (rows == null)
+                {
+                    saved.holdUntil = DateTime.UtcNow.AddMinutes(5).Ticks;
+                    TryPersist(() => repository.SavePublicBoards(Boards()));
+                    RankStatus = StatusText(saved.fetchedAt);
+                    if (RankKey() == key) changed?.Invoke();
+                    return;
+                }
+                saved.fetchedAt = DateTime.UtcNow.Ticks;
+                saved.holdUntil = 0;
+                saved.rows = new List<RankRow>();
+                foreach (PublicRank row in rows)
+                {
+                    int score = board == Rankings.Steps ? row.Secondary : row.Primary;
+                    int steps = board == Rankings.Steps ? row.Primary : row.Secondary;
+                    saved.rows.Add(new RankRow {
+                        Rank = row.Rank, AccountId = row.AccountId, Name = row.Name, Score = score, Steps = steps
+                    });
+                }
+                TryPersist(() => repository.SavePublicBoards(Boards()));
+                RankStatus = StatusText(saved.fetchedAt);
+                if (RankKey() == key) changed?.Invoke();
+            });
         }
 
         public StepResult AdvanceReplay()
@@ -225,8 +330,81 @@ namespace SanBuQi.Application
 
         private void PersistRun() => TryPersist(() => {
             repository.SaveRun(run.Copy());
-            if (run.current.dead) SaveFinishedScore(run);
+            if (!Rankings.IsRanked(run.current))
+            {
+                if (run.current.dead) SaveFinishedScore(run);
+                return;
+            }
+            LeaderboardFile board = repository.LoadLeaderboard();
+            int windowRank = 0;
+            if (run.current.steps == Rankings.Window && !windowRecorded && !run.current.dead)
+            {
+                windowRank = Rankings.SubmitWindow(board, run.Copy());
+                if (windowRank > 0) RankNotes.Add("1000 步以内 第 " + windowRank + " 名");
+            }
+            if (!run.current.dead)
+            {
+                if (run.current.steps >= Rankings.Window) windowRecorded = true;
+                if (windowRank > 0) repository.SaveLeaderboard(board);
+                if (windowRank == 1) PublishBest(board, Rankings.WindowBoard);
+                return;
+            }
+            SaveFinishedScore(run);
+            List<int> ranks = Rankings.SubmitDeath(board, run.Copy());
+            if (ranks.Count > 0 && ranks[0] > 0) RankNotes.Add("分数最高 第 " + ranks[0] + " 名");
+            if (ranks.Count > 1 && ranks[1] > 0) RankNotes.Add("生存步数 第 " + ranks[1] + " 名");
+            if (ranks.Count > 2 && ranks[2] > 0 && (run.current.steps != Rankings.Window || windowRank == 0))
+                RankNotes.Add("1000 步以内 第 " + ranks[2] + " 名");
+            windowRecorded = true;
+            repository.SaveLeaderboard(board);
+            if (ranks.Count > 0 && ranks[0] == 1) PublishBest(board, Rankings.Score);
+            if (ranks.Count > 1 && ranks[1] == 1) PublishBest(board, Rankings.Steps);
+            if (ranks.Count > 2 && ranks[2] == 1) PublishBest(board, Rankings.WindowBoard);
         });
+
+        private void PublishBest(LeaderboardFile file, string boardKind)
+        {
+            if (platform == null || !platform.RankOnline || run?.current?.map == null) return;
+            string mode = Rankings.ModeOf(run.current);
+            List<RankRow> rows = Rankings.Rows(file, mode, run.current.map.id, boardKind);
+            if (rows.Count == 0 || rows[0].RunId != run.runId) return;
+            int primary = boardKind == Rankings.Steps ? rows[0].Steps : rows[0].Score;
+            int secondary = boardKind == Rankings.Steps ? rows[0].Score : rows[0].Steps;
+            platform.SubmitRank(Rankings.SteamName(mode, run.current.map.id, boardKind), primary, secondary);
+        }
+
+        private string RankKey() => RankMode + "/" + RankMapId + "/" + RankBoard;
+
+        private PublicBoardFile Boards()
+        {
+            if (publicBoards != null) return publicBoards;
+            publicBoards = new PublicBoardFile();
+            TryPersist(() => publicBoards = repository.LoadPublicBoards());
+            if (publicBoards == null) publicBoards = new PublicBoardFile();
+            if (publicBoards.boards == null) publicBoards.boards = new List<PublicBoardCache>();
+            return publicBoards;
+        }
+
+        private PublicBoardCache FindCache(string key)
+        {
+            foreach (PublicBoardCache board in Boards().boards)
+                if (board != null && board.key == key) return board;
+            return null;
+        }
+
+        private PublicBoardCache AddCache(string key)
+        {
+            var cache = new PublicBoardCache { key = key };
+            Boards().boards.Add(cache);
+            return cache;
+        }
+
+        private static string StatusText(long fetchedAt)
+        {
+            if (fetchedAt <= 0) return "每 30 分钟从 Steam 更新";
+            DateTime local = new DateTime(fetchedAt, DateTimeKind.Utc).ToLocalTime();
+            return "每 30 分钟从 Steam 更新，上次 " + local.ToString("HH:mm");
+        }
 
         private void SaveFinishedScore(RunRecord completed)
         {

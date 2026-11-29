@@ -21,7 +21,7 @@ namespace SanBuQi.Tests
         {
             var camera = new GameObject("TestCamera", typeof(Camera)); camera.tag = "MainCamera";
             var hud = new GameObject("TestHud").AddComponent<GameHud>(); hud.Initialize();
-            hud.Menu(0, () => { }, null, null, "", () => { }, () => { }, () => { });
+            hud.Menu(0, () => { }, null, null, "", null, () => { }, () => { }, () => { });
             yield return null;
             Assert.IsNotNull(TMP_Settings.instance);
             TextMeshProUGUI[] labels = hud.GetComponentsInChildren<TextMeshProUGUI>();
@@ -49,7 +49,7 @@ namespace SanBuQi.Tests
             try
             {
                 hud.Initialize();
-                hud.Menu(8, () => { }, () => { }, null, "", () => { }, () => { }, () => { });
+                hud.Menu(8, () => { }, () => { }, null, "", null, () => { }, () => { }, () => { });
                 var system = events.GetComponent<EventSystem>();
                 GameObject resume = system.currentSelectedGameObject;
                 Assert.AreEqual(UiText.Get("menu.continue"), resume.GetComponentInChildren<TextMeshProUGUI>().text);

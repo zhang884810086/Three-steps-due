@@ -482,6 +482,78 @@ namespace SanBuQi.Tests
             Assert.AreEqual(3, session.Snapshot.limit);
             Assert.AreEqual("standard", session.Snapshot.map.difficulty);
         }
+        [Test] public void ExtremeStartHasOneHealthAndUsesHardMaps()
+        {
+            var rules = new Rules();
+            MapDefinition hardA = OpenMap("hard-a"); hardA.difficulty = "hard";
+            MapDefinition hardB = OpenMap("hard-b"); hardB.difficulty = "hard";
+            var session = new GameSession(new MapCatalog(new[] { OpenMap("easy"), hardA, hardB }, rules),
+                rules, new FileRepository(directory), 7);
+            session.StartNewGameForDifficulty("extreme");
+            Assert.AreEqual(1, session.Snapshot.health);
+            Assert.AreEqual(1, session.Snapshot.rules.initialHealth);
+            Assert.AreEqual(2, session.Snapshot.limit);
+            Assert.AreEqual(3, session.Snapshot.rules.maximumLimit);
+            Assert.AreEqual(20, session.Snapshot.rules.limitEvery);
+            Assert.AreEqual(4, session.Snapshot.rules.lightCount);
+            Assert.AreEqual(8, session.Snapshot.rules.settleCost);
+            Assert.AreEqual(16, session.Snapshot.rules.hungerSteps);
+            Assert.AreEqual(20, session.Snapshot.rules.lightStay);
+            Assert.AreEqual(1, session.Snapshot.rules.dualRow);
+            Assert.AreEqual("hard", session.Snapshot.map.difficulty);
+        }
+        [Test] public void LeaderboardKeepsBestScoreAndDropsTheWorst()
+        {
+            LeaderboardFile file = new LeaderboardFile();
+            Rankings.SubmitDeath(file, DeadRun("low", "hard-maze", "高密迷宫", 3, 4, 10));
+            Rankings.SubmitDeath(file, DeadRun("high", "hard-maze", "高密迷宫", 3, 20, 30));
+            Rankings.SubmitDeath(file, DeadRun("other", "hard-spiral", "螺旋陷阱", 1, 99, 5));
+            List<RankRow> scores = Rankings.Rows(file, "hard", "hard-maze", Rankings.Score);
+            Assert.AreEqual(2, scores.Count);
+            Assert.AreEqual("high", scores[0].RunId);
+            Assert.AreEqual(20, scores[0].Score);
+            List<RankRow> extreme = Rankings.Rows(file, "extreme", "hard-spiral", Rankings.Score);
+            Assert.AreEqual(1, extreme.Count);
+            Assert.AreEqual(99, extreme[0].Score);
+            Assert.IsTrue(extreme[0].CanWatch);
+        }
+        [Test] public void PublicBoardWaitsThirtyMinutesAndKeepsABetterLocalScore()
+        {
+            DateTime now = new DateTime(2026, 11, 29, 12, 0, 0, DateTimeKind.Utc);
+            Assert.IsTrue(Rankings.Due(0, 0, now));
+            Assert.IsFalse(Rankings.Due(now.Ticks, 0, now));
+            Assert.IsTrue(Rankings.Due(now.AddMinutes(-30).Ticks, 0, now));
+            Assert.IsFalse(Rankings.Due(0, now.AddMinutes(5).Ticks, now));
+            var published = new List<RankRow> {
+                new RankRow { Rank = 1, AccountId = "other", Name = "别人", Score = 40, Steps = 80 },
+                new RankRow { Rank = 2, AccountId = "me", Name = "我", Score = 10, Steps = 20 }
+            };
+            var local = new List<RankRow> { new RankRow { RunId = "mine", Score = 30, Steps = 15, CanWatch = true } };
+            List<RankRow> shown = Rankings.Show(published, local, "me", Rankings.Score);
+            Assert.AreEqual("mine", shown[1].RunId);
+            Assert.AreEqual(30, shown[1].Score);
+            Assert.IsTrue(shown[1].Self);
+            Assert.IsTrue(shown[1].CanWatch);
+            Assert.AreEqual("other", shown[0].AccountId);
+        }
+        private static RunRecord DeadRun(string id, string mapId, string mapName, int health, int score, int steps)
+        {
+            MapDefinition map = OpenMap(mapId);
+            map.name = mapName;
+            map.difficulty = "hard";
+            Rules rules = health <= 1 ? GameRules.Extreme.ToRules() : GameRules.Hard.ToRules();
+            GameState initial = GameEngine.CreateGame(map, rules, 3);
+            GameState current = initial.Copy();
+            current.health = 0;
+            current.dead = true;
+            current.score = score;
+            current.collected = score;
+            current.steps = steps;
+            return new RunRecord {
+                runId = id, initial = initial, current = current,
+                commands = new List<GameCommand>(), finalHash = StateAudit.Fingerprint(current)
+            };
+        }
         [Test] public void MissingHardMapsThrowInsteadOfUsingEasyMaps()
         {
             var rules = new Rules();
@@ -593,6 +665,10 @@ namespace SanBuQi.Tests
             public void DeleteReplay(int index) => inner.DeleteReplay(index);
             public RunRecord LoadReplay() => inner.LoadReplay();
             public System.Collections.Generic.IReadOnlyList<RunRecord> LoadReplays() => inner.LoadReplays();
+            public LeaderboardFile LoadLeaderboard() => inner.LoadLeaderboard();
+            public void SaveLeaderboard(LeaderboardFile file) => inner.SaveLeaderboard(file);
+            public PublicBoardFile LoadPublicBoards() => inner.LoadPublicBoards();
+            public void SavePublicBoards(PublicBoardFile file) => inner.SavePublicBoards(file);
             public PlayerProfile LoadProfile() => inner.LoadProfile();
             public void SaveProfile(PlayerProfile profile)
             {

@@ -22,7 +22,7 @@ namespace SanBuQi.Presentation
         private Image menuPushArrow;
         private float menuStride;
 
-        private void BuildTitleScreen(int best, Action start, Action resume, Action replay, string replayLine, Action settings, Action help, Action quit)
+        private void BuildTitleScreen(int best, Action start, Action resume, Action replay, string replayLine, Action ranks, Action settings, Action help, Action quit)
         {
             menuActive = true;
             menuPulses.Clear();
@@ -62,9 +62,9 @@ namespace SanBuQi.Presentation
             y += 80;
             if (resume != null) y = MenuButton(edge, y, column, 52, UiText.Get("menu.start"), start, false);
             if (replay != null)
-            {
                 y = MenuButton(edge, y, column, 52, UiText.Get("menu.replay"), replay, false);
-            }
+            if (ranks != null)
+                y = MenuButton(edge, y, column, 52, UiText.Get("menu.ranks"), ranks, false);
 
             const float small = 148f;
             float smallY = plateY + plateH - 44f;
@@ -90,6 +90,119 @@ namespace SanBuQi.Presentation
         private Coroutine replayMarkerMotion;
         private int replayBoardToken;
         private int replayFocus = -1;
+
+        public void Ranks(string mode, string mapId, string board, string status, IReadOnlyList<RankMap> maps, IReadOnlyList<RankRow> rows,
+            Action<string> watch, Action<string, string, string> choose, Action back)
+        {
+            menuActive = true;
+            SetNavigation(true);
+            Image backdrop = Box(canvasRoot, TopLeft, 0, 0, 0, 0, Color.white, false);
+            backdrop.sprite = Shapes.Block;
+            backdrop.material = StarSky.UiMaterial;
+            backdrop.type = Image.Type.Simple;
+            Stretch(backdrop.rectTransform);
+            backdrop.transform.SetAsFirstSibling();
+            backdrop.raycastTarget = false;
+
+            RectTransform plate = Panel(root, TopLeft, 48, 36, 420, 828);
+            Image plateImage = plate.GetComponent<Image>();
+            plateImage.sprite = VerticalShade();
+            plateImage.type = Image.Type.Simple;
+            plateImage.color = new Color(.05f, .07f, .11f, .94f);
+            TextMeshProUGUI heading = Label(plate, TopLeft, 28, 24, 360, 48, UiText.Get("menu.ranks"), Headline, Ink, TextAlignmentOptions.Left);
+            heading.fontStyle = FontStyles.Bold;
+            RankChoice(plate, 28, 88, 170, 44, UiText.Get("menu.hard"), mode == "hard", () => choose("hard", mapId, board));
+            RankChoice(plate, 214, 88, 170, 44, UiText.Get("menu.extreme"), mode == "extreme", () => choose("extreme", mapId, board));
+            float mapY = 156f;
+            if (maps != null)
+                for (int i = 0; i < maps.Count; i++)
+                {
+                    RankMap map = maps[i];
+                    string id = map.Id;
+                    RankChoice(plate, 28, mapY, 364, 56, map.Name, map.Id == mapId, () => choose(mode, id, board));
+                    mapY += 68f;
+                }
+            RankChoice(plate, 28, 748, 364, 48, UiText.Get("menu.main"), false, back);
+
+            RectTransform boardPlate = Panel(root, TopLeft, 488, 24, 908, 840);
+            Image boardImage = boardPlate.GetComponent<Image>();
+            boardImage.sprite = VerticalShade();
+            boardImage.type = Image.Type.Simple;
+            boardImage.color = new Color(.05f, .07f, .11f, .92f);
+            string[] boards = { Rankings.Score, Rankings.Steps, Rankings.WindowBoard };
+            string[] labels = { "rank.score", "rank.steps", "rank.window" };
+            for (int i = 0; i < boards.Length; i++)
+            {
+                string next = boards[i];
+                RankChoice(boardPlate, 16 + i * 294, 20, 282, 48, UiText.Get(labels[i]), board == next, () => choose(mode, mapId, next));
+            }
+            float headY = 84f;
+            if (!string.IsNullOrEmpty(status))
+            {
+                Label(boardPlate, TopLeft, 28, 78, 820, 28, status, Caption, Dim, TextAlignmentOptions.Left);
+                headY = 112f;
+            }
+            bool named = false;
+            if (rows != null)
+                for (int i = 0; i < rows.Count; i++)
+                    if (!string.IsNullOrEmpty(rows[i].Name)) { named = true; break; }
+            Label(boardPlate, TopLeft, 28, headY, 64, 28, "名次", Caption, Ink, TextAlignmentOptions.Left);
+            if (named) Label(boardPlate, TopLeft, 96, headY, 200, 28, "玩家", Caption, Ink, TextAlignmentOptions.Left);
+            Label(boardPlate, TopLeft, named ? 300 : 104, headY, 180, 28, board == Rankings.Steps ? "步数" : "分数", Caption, Ink, TextAlignmentOptions.Left);
+            Label(boardPlate, TopLeft, named ? 470 : 330, headY, 140, 28, board == Rankings.Steps ? "分数" : "步数", Caption, Ink, TextAlignmentOptions.Left);
+
+            float listHeight = 756f - headY;
+            RectTransform scroll = new GameObject("RankScroll", typeof(RectTransform), typeof(ScrollRect), typeof(Image)).GetComponent<RectTransform>();
+            Place(scroll, boardPlate, TopLeft, 16, headY + 36f, 876, listHeight);
+            scroll.GetComponent<Image>().color = Color.clear;
+            scroll.GetComponent<Image>().raycastTarget = true;
+            ScrollRect scroller = scroll.GetComponent<ScrollRect>();
+            scroller.horizontal = false;
+            scroller.vertical = true;
+            scroller.movementType = ScrollRect.MovementType.Clamped;
+            RectTransform viewport = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(Mask)).GetComponent<RectTransform>();
+            Place(viewport, scroll, TopLeft, 0, 0, 876, listHeight);
+            viewport.GetComponent<Image>().color = Color.white;
+            viewport.GetComponent<Mask>().showMaskGraphic = false;
+            scroller.viewport = viewport;
+            int count = rows == null ? 0 : rows.Count;
+            RectTransform content = new GameObject("Content", typeof(RectTransform)).GetComponent<RectTransform>();
+            Place(content, viewport, TopLeft, 0, 0, 876, Mathf.Max(72f, count * 72f));
+            scroller.content = content;
+            if (count == 0)
+                Label(content, TopLeft, 12, 16, 800, 40, UiText.Get("rank.empty"), Body, Ink, TextAlignmentOptions.Left);
+            for (int i = 0; i < count; i++)
+            {
+                RankRow row = rows[i];
+                string runId = row.RunId;
+                string main = board == Rankings.Steps ? row.Steps + " 步" : row.Score + " 分";
+                string extra = board == Rankings.Steps ? row.Score + " 分" : row.Steps + " 步";
+                Box(content, TopLeft, 8, i * 72f + 68f, 840, 1, new Color(1f, 1f, 1f, .08f), false).raycastTarget = false;
+                bool mine = row.Self || row.Best;
+                Label(content, TopLeft, 12, i * 72f, 64, 64, row.Rank.ToString(), Title, mine ? Amber : Ink, TextAlignmentOptions.MidlineLeft);
+                if (named)
+                {
+                    TextMeshProUGUI name = Label(content, TopLeft, 80, i * 72f, 200, 64, row.Name ?? "", Body, mine ? Amber : Ink, TextAlignmentOptions.MidlineLeft);
+                    name.enableWordWrapping = false;
+                    name.overflowMode = TextOverflowModes.Ellipsis;
+                }
+                Label(content, TopLeft, named ? 284 : 88, i * 72f, 170, 64, main, Title, Ink, TextAlignmentOptions.MidlineLeft);
+                Label(content, TopLeft, named ? 454 : 314, i * 72f, 140, 64, extra, Body, Ink, TextAlignmentOptions.MidlineLeft);
+                if (!named && mine)
+                    Label(content, TopLeft, 500, i * 72f, 150, 64, UiText.Get("rank.best"), Body, Amber, TextAlignmentOptions.MidlineLeft);
+                if (row.CanWatch)
+                    RankChoice(content, 680, i * 72f + 12f, 160, 40, UiText.Get("rank.watch"), false, () => watch(runId));
+            }
+            noticePlate.transform.SetAsLastSibling();
+            flash.transform.SetAsLastSibling();
+        }
+
+        private void RankChoice(RectTransform parent, float x, float y, float width, float height, string label, bool selected, Action action)
+        {
+            Button button = AddButton(parent, TopLeft, x, y, width, height, label, action, selected);
+            UseSize(button.GetComponentInChildren<TextMeshProUGUI>(), Body);
+            DressMenuButton(button, width, height, selected, selected ? Amber : Accent);
+        }
 
         public void ReplayLibrary(IReadOnlyList<ReplayPick> picks, Action<int> play, Action<int> remove, Action back)
         {

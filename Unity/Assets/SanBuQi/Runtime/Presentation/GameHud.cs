@@ -124,10 +124,10 @@ namespace SanBuQi.Presentation
             flash.raycastTarget = false;
         }
 
-        public void Menu(int best, Action start, Action resume, Action replay, string replayLine, Action settings, Action help, Action quit)
-            => BuildTitleScreen(best, start, resume, replay, replayLine, settings, help, quit);
+        public void Menu(int best, Action start, Action resume, Action replay, string replayLine, Action ranks, Action settings, Action help, Action quit)
+            => BuildTitleScreen(best, start, resume, replay, replayLine, ranks, settings, help, quit);
 
-        public void Game(GameState state, bool replay, Action pause, Action settle, Action saveReplay, Action speed, Action stepBack, Action stepForward, Action leave)
+        public void Game(GameState state, bool replay, Action pause, Action settle, Action saveReplay, Action speed, Action stepBack, Action stepForward, Action leave, string leaveLabel = null)
         {
             this.replay = replay;
             boardArea = new GameObject("BoardArea", typeof(RectTransform)).GetComponent<RectTransform>();
@@ -193,7 +193,7 @@ namespace SanBuQi.Presentation
                 AddButton(actions, TopLeft, SpLg, 228, Column, 44, UiText.Get("replay.back"), stepBack, false);
                 AddButton(actions, TopLeft, SpLg, 280, Column, 44, UiText.Get("replay.forward"), stepForward, false);
                 if (leave != null)
-                    AddButton(actions, TopLeft, SpLg, 340, Column, 48, UiText.Get("replay.leave"), leave, false);
+                    AddButton(actions, TopLeft, SpLg, 340, Column, 48, string.IsNullOrEmpty(leaveLabel) ? UiText.Get("replay.leave") : leaveLabel, leave, false);
             }
             else
             {
@@ -213,8 +213,9 @@ namespace SanBuQi.Presentation
         {
             if (state == null || status == null) return;
             mapName.text = state.map.name;
-            roomDetails.text = UiText.Format("hud.roomDetails",
-                UiText.Get(state.map.difficulty == "hard" ? "menu.hard" : "menu.easy"), state.steps);
+            string mode = state.rules.initialHealth == 1 ? "menu.extreme"
+                : state.map.difficulty == "hard" ? "menu.hard" : "menu.easy";
+            roomDetails.text = UiText.Format("hud.roomDetails", UiText.Get(mode), state.steps);
             for (int i = 0; i < hearts.Length; i++)
                 hearts[i].color = i >= state.health ? Hollow : state.health == 1 ? Danger : Accent;
             int left = state.rules.hungerSteps - state.hunger;
