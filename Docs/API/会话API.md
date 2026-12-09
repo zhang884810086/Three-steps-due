@@ -1,447 +1,76 @@
 # 会话 API
 
-GameSession 会话管理的完整 API 文档。
+命名空间 `SanBuQi.Application`。会话实现在 `Unity/Assets/SanBuQi/Runtime/Application/GameSession.cs` 和 `GameSession.Replay.cs`。规则调用的是 `GameEngine.Step`，没有 `ExecuteCommand(PlayerCommand)`。
 
-## 核心接口
-
-### IGameSession
+## 模式
 
 ```csharp
-public interface IGameSession
-{
-    // ==================== 状态 ====================
-    
-    /// 获取当前游戏状态
-    GameState CurrentState { get; }
-    
-    /// 游戏是否正在进行
-    bool IsPlaying { get; }
-    
-    /// 游戏是否已结束
-    bool IsGameOver { get; }
-    
-    // ==================== 操作 ====================
-    
-    /// 执行一步
-    void ExecuteCommand(PlayerCommand command);
-    
-    /// 暂停游戏
-    void Pause();
-    
-    /// 恢复游戏
-    void Resume();
-    
-    /// 退出游戏
-    void Quit();
-    
-    // ==================== 存档 ====================
-    
-    /// 保存当前游戏
-    void SaveGame();
-    
-    /// 加载已保存的游戏
-    void LoadGame();
-    
-    /// 检查是否有已保存游戏
-    bool HasSavedGame { get; }
-    
-    // ==================== 回放 ====================
-    
-    /// 保存回放
-    void SaveReplay();
-    
-    /// 加载回放
-    void LoadReplay(ReplayData replay);
-    
-    // ==================== 事件 ====================
-    
-    /// 状态改变事件
-    event Action<GameState> StateChanged;
-    
-    /// 游戏结束事件
-    event Action<GameOverReason> GameOver;
-    
-    /// 分数更新事件
-    event Action<int> ScoreUpdated;
-    
-    /// 血量更新事件
-    event Action<int> HealthChanged;
-}
+public enum SessionMode { Menu, Playing, Paused, Finished, Replay, ReplayFinished }
+public enum ReplayOrigin { Library, Leaderboard, Result }
 ```
 
-## 会话生命周期
+`GameSession` 独占正式状态。`Snapshot` 返回副本。表现层播完动画后调用 `CompletePresentation`，在此之前 `CanAcceptInput` 为 false。
 
-```
-[Idle]
-  ↓ StartGame(mapId)
-[Playing] ← ↓ ExecuteCommand()
-  ├─ → Pause()
-  │ [Paused] ← → Resume()
-  │
-  ├─ → SaveGame()
-  │ [Saved]
-  │
-  └─ → (游戏结束)
-     [GameOver]
-       ↓ ClearSession()
-     [Idle]
-```
-
-## 事件系统
-
-### 事件注册
+## 开局
 
 ```csharp
-var session = new GameSession();
-
-// 订阅状态改变
-session.StateChanged += (state) =>
-{
-    Debug.Log($"Position: {state.Position}");
-    Debug.Log($"Score: {state.Score}");
-};
-
-// 订阅游戏结束
-session.GameOver += (reason) =>
-{
-    Debug.Log($"Game Over: {reason}");
-};
-
-// 订阅分数更新
-session.ScoreUpdated += (score) =>
-{
-    Debug.Log($"Score: {score}");
-};
-
-// 订阅血量更新
-session.HealthChanged += (health) =>
-{
-    Debug.Log($"Health: {health}");
-};
+public void StartNewGame()
+public void StartNewGameForDifficulty(string difficulty)
+public void StartDeveloperGame(MapDefinition map, ulong seed)
+public void StartTutorial(TutorialPart part)
+public void ContinueGame()
+public void StartWeekly(WeeklyBoard data, string mode)
 ```
 
-### 事件隔离
+`StartNewGame` 用构造时传入的规则（内容里的 `rules.json`），并从标准池抽图。
+
+`StartNewGameForDifficulty("hard")` 使用 `GameRules.Hard` 和困难池。`"extreme"` 使用 `GameRules.Extreme` 和同一困难池。其他字符串按该难度名滤地图，规则仍用构造时的标准规则。
+
+选图随机流是 `Pcg32(seed, 11)`，局内种子流是 `Pcg32(seed, 29)`。两者和光点随机流分开。继续游戏读取 `run.json`，已死亡的存档会改为补写成绩并拒绝继续。
+
+## 操作和回放
 
 ```csharp
-// ✓ 正确：传递状态快照
-public class GameStateSnapshot
-{
-    public Vector2Int Position { get; }
-    public int Score { get; }
-    public int Health { get; }
-    // 只读，无法修改
-}
-
-// 发出事件
-StateChanged?.Invoke(state.ToSnapshot());
+public StepResult Submit(GameCommand command)
+public bool SaveReplay()
+public void DeleteReplay(int index)
+public List<ReplayPick> ListReplays()
+public void StartReplay(int index = 0)
+public void StartLeaderboardReplay(string runId)
+public StepResult AdvanceReplay()
+public bool RewindReplay()
+public bool JumpToDamage(bool forward)
+public bool StartDeathReview()
+public void ReturnToResult()
+public void RestartCurrentReplay()
 ```
 
-## 地图管理
+`Submit` 只在对局中且没有表现锁时结算。接受后把命令记入 `RunRecord`，更新 `finalHash`，并立刻保存对局。回放播放期间不写对局进度和成绩。
 
-### MapCatalog
+`SaveReplay` 把当前对局插到回放库最前。库最多 30 条，并另写一份最新的 `replay.json`。正在看回放时返回 false。
+
+回放从初始状态逐步调用 `GameEngine.Step`。早期记录没有光点年龄时，若结果对不上摘要，会改用 `StepLegacyReplay` 再索引一次。播完或索引完时比对 `StateAudit.Fingerprint`。对不上则停止，并标明回放无效。
+
+扣血跳转停在发生伤害的那一步之前。结算页可以回看致死一步，再回到原来的结算，不把这次回看写成回放库。
+
+## 排行榜和周榜
 
 ```csharp
-public class MapCatalog
-{
-    /// 获取启用的地图列表
-    public List<int> GetEnabledMaps()
-    
-    /// 随机选择一张地图
-    public GameMap SelectRandomMap(Pcg32 random)
-    
-    /// 加载指定地图
-    public GameMap LoadMap(int mapId)
-    
-    /// 检查地图是否启用
-    public bool IsMapEnabled(int mapId)
-}
+public List<RankMap> RankedMaps()
+public List<RankRow> RankRows()
+public void RefreshPublicRanks(Action changed)
+public string RankMode { get; set; }   // 默认 "hard"
+public string RankBoard { get; set; }  // 默认 Rankings.Score
 ```
 
-## 存档管理
+只有地图 `difficulty == "hard"` 的对局入榜。`Rankings.ModeOf` 在初始生命不超过 1 时记 `"extreme"`，否则 `"hard"`。三块榜是 `"score"`、`"steps"`、`"window"`。死亡写入分数榜和步数榜；步数不超过 1000 时也写入窗口榜。活着正好走到 1000 步时写入窗口榜。每块榜本地最多 100 条。
 
-### SaveData
+Steam 榜名是 `sbq_{mode}_{mapId}_{board}`。下载前 100 名，30 分钟内不重复请求；失败后 5 分钟内也不请求。标准局不入这些榜。
 
-```csharp
-public class SaveData
-{
-    // 游戏状态
-    public GameState GameState { get; set; }
-    
-    // 时间戳
-    public DateTime SavedAt { get; set; }
-    
-    // 玩家信息
-    public string AccountId { get; set; }
-    
-    // 地图信息
-    public int MapId { get; set; }
-    
-    // 验证校验和
-    public string Checksum { get; set; }
-}
+周榜由 `IWeeklyRanks` 承担。`StartWeekly` 按服务端给出的地图 id、种子和难度开局，地图必须属于困难池。客户端行为还见 `WeeklyRanks.cs` 和 `Tools/WeeklyRanks/README.md`。
 
-// 保存/加载
-public class SaveManager
-{
-    public void SaveGame(string path, SaveData data);
-    public SaveData LoadGame(string path);
-}
-```
+## 仓库接口
 
-## 回放系统
+`IGameRepository` 的实现是 `FileRepository`。文件名见 [存档格式](存档格式.md)。
 
-### 回放管理
-
-```csharp
-public class ReplayManager
-{
-    /// 记录操作
-    public void RecordCommand(PlayerCommand command);
-    
-    /// 获取回放数据
-    public ReplayData GetReplayData();
-    
-    /// 播放回放
-    public IEnumerator PlayReplay(ReplayData replay);
-    
-    /// 导出回放为 JSON
-    public string ExportReplayJson();
-    
-    /// 导入回放从 JSON
-    public ReplayData ImportReplayJson(string json);
-}
-```
-
-### 回放播放
-
-```csharp
-var replayManager = new ReplayManager();
-var replay = session.GetReplayData();
-
-// 方式 1: 逐步播放
-foreach (var state in replayManager.PlayReplay(replay))
-{
-    // 每一步
-    Render(state);
-}
-
-// 方式 2: 快进到特定步骤
-var finalState = replayManager.PlayReplayTo(replay, stepNumber: 100);
-```
-
-## 账户系统
-
-### Account
-
-```csharp
-public class Account
-{
-    /// 账户 ID（唯一）
-    public string AccountId { get; }
-    
-    /// 最高分
-    public int HighScore { get; set; }
-    
-    /// 最高分对应的地图
-    public int HighScoreMapId { get; set; }
-    
-    /// 最高分对应的回放
-    public ReplayData HighScoreReplay { get; set; }
-    
-    /// 统计：总游戏数
-    public int TotalGames { get; }
-    
-    /// 统计：总死亡数
-    public int TotalDeaths { get; }
-    
-    /// 统计：平均分数
-    public double AverageScore { get; }
-}
-
-public class AccountManager
-{
-    public Account GetCurrentAccount();
-    public void SaveAccount(Account account);
-    public List<Account> GetAllAccounts();
-}
-```
-
-## 设置管理
-
-### GameSettings
-
-```csharp
-public class GameSettings
-{
-    /// 音量（0-100）
-    public int MasterVolume { get; set; }
-    
-    /// 音效音量（0-100）
-    public int SFXVolume { get; set; }
-    
-    /// 反馈强度（0-100）
-    public int FeedbackIntensity { get; set; }
-    
-    /// 窗口模式
-    public FullscreenMode FullscreenMode { get; set; }
-    
-    /// 分辨率
-    public Resolution Resolution { get; set; }
-    
-    /// 按键绑定
-    public Dictionary<PlayerCommand, KeyCode> KeyBindings { get; set; }
-}
-
-public class SettingsManager
-{
-    public GameSettings LoadSettings();
-    public void SaveSettings(GameSettings settings);
-    public void ResetSettings();
-}
-```
-
-## 平台适配
-
-### IPlatform
-
-```csharp
-public interface IPlatform
-{
-    /// 初始化平台
-    void Initialize();
-    
-    /// 获取账户 ID
-    string GetAccountId();
-    
-    /// 保存数据
-    void SaveData(string path, byte[] data);
-    
-    /// 加载数据
-    byte[] LoadData(string path);
-    
-    /// 检查文件是否存在
-    bool FileExists(string path);
-    
-    /// 删除文件
-    void DeleteFile(string path);
-    
-    /// 获取存储路径
-    string GetStoragePath();
-}
-```
-
-## 错误处理
-
-### 异常
-
-```csharp
-public class GameSessionException : Exception
-{
-    // 会话相关异常
-}
-
-public class SaveGameException : GameSessionException
-{
-    // 保存失败
-}
-
-public class LoadGameException : GameSessionException
-{
-    // 加载失败
-}
-
-// 使用
-try
-{
-    session.SaveGame();
-}
-catch (SaveGameException ex)
-{
-    Debug.LogError($"Save failed: {ex.Message}");
-}
-```
-
-## 示例代码
-
-### 基本流程
-
-```csharp
-// 创建会话
-var session = new GameSession();
-
-// 订阅事件
-session.StateChanged += (state) =>
-{
-    Debug.Log($"Position: {state.Position}, Score: {state.Score}");
-};
-
-session.GameOver += (reason) =>
-{
-    Debug.Log($"Game Over: {reason}");
-    ShowGameOverScreen();
-};
-
-// 开始游戏
-session.StartGame(mapId: 1);
-
-// 执行操作
-session.ExecuteCommand(PlayerCommand.MoveUp);
-session.ExecuteCommand(PlayerCommand.MoveRight);
-session.ExecuteCommand(PlayerCommand.Settle);
-
-// 保存游戏
-session.SaveGame();
-
-// 检查最高分
-var account = AccountManager.GetCurrentAccount();
-if (session.CurrentState.Score > account.HighScore)
-{
-    account.HighScore = session.CurrentState.Score;
-    AccountManager.SaveAccount(account);
-}
-```
-
-### 续局
-
-```csharp
-var session = new GameSession();
-
-if (session.HasSavedGame)
-{
-    // 恢复之前的游戏
-    session.LoadGame();
-}
-else
-{
-    // 开始新游戏
-    session.StartGame();
-}
-```
-
-### 回放
-
-```csharp
-var replayManager = new ReplayManager();
-var replay = session.GetReplayData();
-
-// 保存回放
-var json = replayManager.ExportReplayJson();
-File.WriteAllText("replay.json", json);
-
-// 加载回放
-var loadedReplay = replayManager.ImportReplayJson(json);
-session.LoadReplay(loadedReplay);
-```
-
-## 性能特性
-
-| 操作 | 时间 | 说明 |
-|------|------|------|
-| ExecuteCommand | < 1ms | 规则计算 |
-| SaveGame | < 100ms | 文件 I/O |
-| LoadGame | < 100ms | 文件 I/O |
-| SelectRandomMap | < 1ms | 地图选择 |
-
----
-
-**最后更新**：2026-11-19
+`IPlatformServices` 提供账号、覆盖层、排行榜下载和成就上报。本地构建不要求 Steam。成就 id 在 `Achievements` 中，和 Steamworks 后台的 API Name 一致，游戏不会自己创建成就。

@@ -1,10 +1,10 @@
 # 三步棋
 
-Windows / Unity 二维单机游戏。每次开始或重开一局，从启用地图池等概率随机选图，允许连续重复。续局和回放恢复原地图。
+Windows / Unity 二维单机游戏。主菜单可选标准、困难、极限。每次开始或重开一局，只从该难度的地图池等概率随机选图，允许连续重复。标准池 10 张，困难和极限共用 3 张。续局和回放恢复原地图。
 
 ## 打开与运行
 
-使用 Unity Hub 打开 `Unity` 文件夹。当前已验证编辑器为 **2022.3.62f3c1**。打开 `Assets/SanBuQi/Scenes/Boot.unity`，点击 Play。菜单提供随机开局、继续游戏、回放、设置和玩法说明。
+使用 Unity Hub 打开 `Unity` 文件夹。当前已验证编辑器为 **2022.3.62f3c1**。打开 `Assets/SanBuQi/Scenes/Boot.unity`，点击 Play。菜单提供开始游戏、继续游戏、回放库、排行榜、外观、设置和玩法说明。困难和极限的成绩进入排行榜，标准局不进入。
 
 Windows 构建位于 `Builds/Windows/SanBuQi.exe`。编辑器菜单 `三步棋 → 构建 Windows 本地版` 可重新生成。首次导入后，可执行 `三步棋 → 初始化工程` 恢复构建设置、场景和内容副本。
 
@@ -34,6 +34,6 @@ Unity Test Runner 的 EditMode 套件覆盖规则、确定性、地图池、续�
 
 ## 数据与版本控制
 
-地图源数据在 `Unity/Assets/SanBuQi/Content`。构建前校验并生成 StreamingAssets 副本。存档在 `%USERPROFILE%/AppData/LocalLow/SanBuQi/三步棋/Accounts/<账号>/`，本地账号为 `local`。设备设置单独存入 `Device`。
+地图源数据在 `Unity/Assets/SanBuQi/Content`。`catalog.json` 启用 13 张。构建前校验并生成 StreamingAssets 副本。存档在 `%USERPROFILE%/AppData/LocalLow/SanBuQi/三步棋/Accounts/<账号>/`，本地账号为 `local`。账号目录里有对局、最多 30 条的回放库、成绩、本地榜和 Steam 榜缓存。设备设置单独存入 `Device`。
 
 版本控制包含源码、配置、场景、资源、`.meta`、依赖锁和嵌入式 Steamworks.NET 包。Library、构建产物、本机工具及测试日志被忽略。历史推演保存在 `Archive/Prototype`。
