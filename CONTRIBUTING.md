@@ -7,11 +7,12 @@
 ### 1. 本地环境配置
 
 **系统要求**：
-- Windows 10+（当前平台）
+- Windows 10+（当前可玩和可构建的平台）
 - Unity 2022.3.62f3c1
-- .NET 6.0+（用于构建和仿真）
-- PowerShell 7+
-- Git 2.30+
+- PowerShell 7+（仿真、验证和地图文档脚本）
+- Git
+
+仿真使用 Unity 编辑器自带的 Mono，不要求单独安装 .NET SDK。仓库里没有可供 `dotnet test` 的 Core 工程。
 
 **环境准备**：
 ```bash
@@ -43,16 +44,16 @@ Unity Hub → Open → Unity/ 目录 → 选择编辑器 2022.3.62f3c1
 
 ### 3. 运行测试
 
-```bash
-# 单位测试
-just test
+在 Unity 里打开 `Window → General → Test Runner`，分别运行 EditMode 和 PlayMode。当前是 51 项 EditMode、8 项 PlayMode。
 
-# 仿真验证
-just simulate
+装有 Unity 2022.3.62f3c1 时，也可以在仓库根目录执行：
 
-# 完整验证
-just verify
+```powershell
+./Tools/Verify.ps1
+./Tools/Simulation/Run.ps1 -Seeds 4 -Steps 2000
 ```
+
+`just test` 会进入不存在的 `Core` 目录。不要用它当测试入口。
 
 ---
 
@@ -60,20 +61,13 @@ just verify
 
 ### 分支模型
 
-**主分支**：
-- `main` — 发行版本（受保护）
-- `develop` — 开发版本（集成点）
+**默认分支**是 `master`。远程 `origin/HEAD` 也指向 `master`。仓库里没有 `main` 或 `develop`。
 
-**特性分支**：
+**特性分支**从 `master` 切出：
+
 ```bash
-# 新功能
+git checkout master
 git checkout -b feature/功能名
-
-# Bug 修复
-git checkout -b fix/问题名
-
-# 文档更新
-git checkout -b docs/文档名
 ```
 
 ### 提交规范
@@ -111,12 +105,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 ### Pull Request 流程
 
-1. **创建分支** — 从 `develop` 切出
-2. **开发并测试** — 本地验证通过
-3. **提交 PR** — 填写 PR 模板
+1. **创建分支** — 从 `master` 切出
+2. **开发并测试** — 用 Unity Test Runner 或 `Tools/Verify.ps1`
+3. **提交 PR** — 目标分支是 `master`
 4. **代码审查** — 至少 1 个核心成员批准
-5. **CI 检查** — 所有自动化测试通过
-6. **合并** — 使用 Squash 合并到 `develop`
+5. **检查** — 规则变更需要能看出差异的测试
+6. **合并** — 合回 `master`
 
 **PR 模板**：
 ```markdown
@@ -148,23 +142,20 @@ Fixes #123
 
 ### C# 代码风格
 
-**命名约定**：
-- 类、接口、方法、属性 → `PascalCase`
-- 参数、本地变量 → `camelCase`
-- 常量、只读字段 → `UPPER_SNAKE_CASE`
-- 私有字段 → `_camelCase`
+**命名约定**（与现有 Runtime 代码一致）：
+- 类、接口、方法、属性和常量 → `PascalCase`，例如 `SecondRowAfter`
+- 参数、本地变量和私有字段 → `camelCase`，例如 `catalog`、`secondQueue`
+- 不使用下划线前缀，也不把常量写成全大写蛇形
 
 **示例**：
 ```csharp
-public class GameEngine
+public static class GameEngine
 {
-    private const int MaxHealth = 5;
-    private readonly Random _random;
-    
-    public void ExecuteMove(PlayerCommand command)
+    public static StepResult Step(GameState input, GameCommand command)
     {
-        var newState = ApplyRules(command);
+        GameState state = input.Copy();
         // ...
+        return new StepResult(state, true, "", events);
     }
 }
 ```
@@ -185,16 +176,11 @@ public class GameEngine
 **测试命名**：
 ```csharp
 [Test]
-public void MoveForward_WhenValidInput_UpdatesPosition()
+public void StraightLineFreezesDebt()
 {
-    // Arrange
-    var engine = new GameEngine();
-    
-    // Act
-    engine.ExecuteMove(PlayerCommand.MoveForward);
-    
-    // Assert
-    Assert.AreEqual(expected, engine.Position);
+    GameState state = GameEngine.CreateGame(map, new Rules(), 1);
+    StepResult result = GameEngine.Step(state, GameCommand.Right);
+    Assert.IsTrue(result.Accepted);
 }
 ```
 
@@ -286,35 +272,27 @@ stateDiagram-v2
 
 ### Q: 如何调试规则引擎？
 
-**A**: 查看 [Docs/Development/调试技巧.md](../Docs/Development/调试技巧.md)
+**A**: 查看 [Docs/Development/调试技巧.md](Docs/Development/调试技巧.md)
 
 ### Q: 如何添加新地图？
 
 **A**: 
-1. 在 `Unity/Assets/SanBuQi/Content/Maps/` 创建 `map-XX.json`
-2. 验证地图格式（21×21，起点无障碍等）
-3. 在 `catalog.json` 中注册
-4. 运行 `just docs-generate` 更新文档
+1. 在 `Unity/Assets/SanBuQi/Content/Maps/` 增加 JSON，或用编辑器菜单里的内部地图编辑器
+2. 正式图须通过 `MapValidator`：21×21、唯一起点 (11,11)、空地连通、至少七格直线
+3. 把 id 写入 `catalog.json`。标准图不要写 `difficulty`，困难图写 `"hard"`
+4. 运行 `./Tools/ExportMapDocs.ps1` 更新根目录 `地图.md`。不要运行 `just docs-generate`，那个配方指向不存在的 `Tools/Documentation/ExportMapDocs.ps1`
 
 ### Q: 如何跨平台测试？
 
 **A**: 
-```bash
-# Windows
-just build-windows
+已核对的 Windows 构建是编辑器菜单 `三步棋 → 构建 Windows 本地版`，以及 `Tools/Verify.ps1` 里的 `SanBuQi.Editor.ProjectTools.BuildLocal`。工程目录是 `Unity/`。
 
-# Steam
-just build-steam
-
-# macOS/Linux（预留框架）
-just build-macos
-just build-linux
-```
+`just build-windows` 调用的 `Tools/Platform/windows.ps1` 把仓库根目录当作 Unity 工程。Steam 构建要先设置 `SANBUQI_STEAM_APP_ID`，再走 `ProjectTools.BuildSteam`。`build-config.json` 里的 macOS 和 Linux 仍是未启用的预留项。
 
 ### Q: 如何报告 Bug？
 
 **A**: 
-1. 检查 [漏洞记录.md](../漏洞记录.md) 是否已知
+1. 检查 [漏洞记录.md](漏洞记录.md) 是否已知
 2. 在 GitHub Issues 中创建 Bug 报告
 3. 包含复现步骤、期望行为和实际行为
 
@@ -334,11 +312,11 @@ PR 合并前需满足：
 
 ## 资源
 
-- **项目主页** — [README.md](../README.md)
-- **技术索引** — [CLAUDE.md](../CLAUDE.md)
-- **变更日志** — [CHANGELOG.md](../CHANGELOG.md)
-- **API 文档** — [Docs/API/](../Docs/API/)
-- **开发指南** — [Docs/Development/](../Docs/Development/)
+- **项目主页** — [README.md](README.md)
+- **技术索引** — [CLAUDE.md](CLAUDE.md)
+- **变更日志** — [CHANGELOG.md](CHANGELOG.md)
+- **API 文档** — [Docs/API/](Docs/API/)
+- **开发指南** — [Docs/Development/](Docs/Development/)
 
 ---
 

@@ -121,7 +121,8 @@ namespace SanBuQi.Core
         /// </summary>
         public string GetDescription() => DifficultyName switch
         {
-            "困难" => $"血量{InitialHealth}，方向从{InitialL}个涨到{MaxL}个，{LightPointCount}个光点，{HungerSteps}步没吃到掉血，清空{SettleCost}分",
+            "困难" => $"血量{InitialHealth}，方向从{InitialL}个涨到{MaxL}个，{LightPointCount}个光点，{HungerSteps}步没吃到掉血，清空{SettleCost}分。光点连续{LightStay}步没吃到会换地方。有滑格和菱形。第一排记满后再转向{GameEngine.SecondRowAfter}次出现第二排。",
+            "极限" => $"血量{InitialHealth}，其余与困难相同。光点连续{LightStay}步没吃到会换地方。有滑格、菱形和第二排。",
             _ => $"血量{InitialHealth}，方向从{InitialL}个涨到{MaxL}个，{LightPointCount}个光点，{HungerSteps}步没吃到掉血，清空{SettleCost}分"
         };
     }

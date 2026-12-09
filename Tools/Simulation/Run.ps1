@@ -1,6 +1,8 @@
 ﻿param(
     [int]$Seeds = 8,
     [int]$Steps = 2000,
+    [ValidateSet('map', 'standard', 'hard', 'extreme')]
+    [string]$Difficulty = 'map',
     [string]$UnityEditor = 'C:\Program Files\Unity\Hub\Editor\2022.3.62f3c1\Editor'
 )
 $ErrorActionPreference = 'Stop'
@@ -20,5 +22,5 @@ $executable = Join-Path $output 'Simulation.exe'
 & $mono $compiler /nologo /langversion:9.0 /target:exe "/out:$executable" "/reference:$json" "/reference:$netstandard" /reference:System.Net.Http.dll @sources (Join-Path $PSScriptRoot 'Program.cs')
 if ($LASTEXITCODE -ne 0) { throw '仿真编译失败。' }
 Copy-Item -LiteralPath $json -Destination $output -Force
-& $mono $executable (Join-Path $projectRoot 'Unity\Assets\SanBuQi\Content') $Seeds $Steps
+& $mono $executable (Join-Path $projectRoot 'Unity\Assets\SanBuQi\Content') $Seeds $Steps $Difficulty
 if ($LASTEXITCODE -ne 0) { throw '仿真验证失败。' }

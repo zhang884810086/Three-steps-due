@@ -75,7 +75,7 @@ namespace SanBuQi.Application
                 scanState = result.State;
             }
             if (scanIndex != ReplayLength) return;
-            if (StateAudit.Fingerprint(scanState) != replay.finalHash)
+            if (!StateAudit.Matches(scanState, replay.finalHash))
                 RetryLegacyReplayOrFail("回放记录与对局结果不一致，无法继续播放。");
             else scanState = null;
         }

@@ -433,9 +433,9 @@ namespace SanBuQi.Presentation
 
         public void ModalColumns(string left, string right)
         {
-            Label(dialog, TopCenter, -250, modalY, 465, 480, left, Body, Ink, TextAlignmentOptions.TopLeft);
-            Label(dialog, TopCenter, 250, modalY, 465, 480, right, Body, Ink, TextAlignmentOptions.TopLeft);
-            AdvanceDialog(492);
+            Label(dialog, TopCenter, -250, modalY, 465, 640, left, Body, Ink, TextAlignmentOptions.TopLeft);
+            Label(dialog, TopCenter, 250, modalY, 465, 640, right, Body, Ink, TextAlignmentOptions.TopLeft);
+            AdvanceDialog(652);
         }
 
         public void DifficultyOption(string title, string description, Action action, bool primary, bool warm = false)
@@ -449,8 +449,8 @@ namespace SanBuQi.Presentation
             name.alignment = TextAlignmentOptions.Left;
             UseSize(name, Title);
             name.fontStyle = FontStyles.Bold;
-            TextMeshProUGUI body = Label(rect, TopLeft, 28, 62, ModalWidth - 56, 122, description, Body, primary ? Night : Ink, TextAlignmentOptions.TopLeft);
-            body.lineSpacing = 14;
+            TextMeshProUGUI body = Label(rect, TopLeft, 28, 58, ModalWidth - 56, 128, description, 18, primary ? Night : Ink, TextAlignmentOptions.TopLeft);
+            body.lineSpacing = 0;
             int order = menuCardIndex++;
             CanvasGroup group = button.gameObject.AddComponent<CanvasGroup>();
             group.alpha = 0f;

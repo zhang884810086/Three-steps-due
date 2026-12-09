@@ -1,37 +1,42 @@
 # 三步棋 - 技术文档索引
 
-> **三步棋** 是一个技巧驱动的单机游戏。玩家通过直线运动、拐弯、收集光点和结清债务来获得分数。项目采用模块化架构，规则核心独立于 Unity，便于验证和跨平台使用。
+> **三步棋** 是一个技巧驱动的单机游戏。玩家用四方向移动、拐弯、收集光点和结清方向队列来得分。规则在 Unity 程序集 `SanBuQi.Core` 中，源文件不引用 Unity 引擎。
 
 ## 快速导航
 
-### 🎮 玩家与开发者入门
-- **[README.md](README.md)** — 项目概述、快速开始、构建说明
-- **[CONTRIBUTING.md](CONTRIBUTING.md)** — 贡献指南、编码规范、提交流程
-- **[CHANGELOG.md](CHANGELOG.md)** — 版本历史、功能变更、破坏性变更
+### 玩家与开发者入门
+- **[README.md](README.md)** — 打开工程、运行和数据位置
+- **[游戏规则.md](游戏规则.md)** — 当前可执行规则
+- **[地图.md](地图.md)** — 由启用地图 JSON 生成的 13 张图
+- **[CONTRIBUTING.md](CONTRIBUTING.md)** — 贡献约定。默认分支是 `master`
+- **[CHANGELOG.md](CHANGELOG.md)** — 版本记录。`version.json` 仍是 1.0.0
 
-### 📐 架构与设计
-- **[Docs/Architecture/整体架构.md](Docs/Architecture/整体架构.md)** — 系统架构、模块依赖、分层设计
-- **[Docs/Architecture/Core设计.md](Docs/Architecture/Core设计.md)** — 规则引擎设计、确定性、状态管理
-- **[Docs/Architecture/模块依赖.md](Docs/Architecture/模块依赖.md)** — 完整的模块依赖图和通信约定
+### 架构与设计
+- **[Docs/Architecture/制作框架.md](Docs/Architecture/制作框架.md)** — 模块归属、依赖和修改约定
+- **[Docs/Architecture/整体架构.md](Docs/Architecture/整体架构.md)** — 分层和目录
+- **[Docs/Architecture/Core设计.md](Docs/Architecture/Core设计.md)** — `GameEngine.Step`、确定性和难度参数
+- **[Docs/Architecture/模块依赖.md](Docs/Architecture/模块依赖.md)** — 程序集依赖
 
-### 🎯 游戏设计
-- **[Docs/Design/游戏规则.md](Docs/Design/游戏规则.md)** — 完整的可执行规则说明
-- **[Docs/Design/地图.md](Docs/Design/地图.md)** — 正式地图库（10 张地图）
-- **[Docs/Design/平衡性指标.md](Docs/Design/平衡性指标.md)** — 玩法参数、平衡性指标、调整历史
+### 游戏设计
+- **[Docs/Design/游戏规则.md](Docs/Design/游戏规则.md)** — 与根目录规则一致的机制摘要
+- **[Docs/Design/玩法审查.md](Docs/Design/玩法审查.md)** — 已记录的 160 局范围，以及它和现行仿真脚本的差别
+- **[Docs/Design/平衡性指标.md](Docs/Design/平衡性指标.md)** — 三套规则的现行参数
+- **[Docs/Design/排行榜制作计划.md](Docs/Design/排行榜制作计划.md)** — 排行榜方案；已落地部分以代码为准
 
-### 💻 API 文档
-- **[Docs/API/规则引擎API.md](Docs/API/规则引擎API.md)** — GameEngine API、状态结构、规则接口
-- **[Docs/API/会话API.md](Docs/API/会话API.md)** — GameSession、存档、回放 API
-- **[Docs/API/存档格式.md](Docs/API/存档格式.md)** — JSON 存档结构、数据格式规范
+### API
+- **[Docs/API/规则引擎API.md](Docs/API/规则引擎API.md)** — `GameEngine`、`GameState`、`Rules`
+- **[Docs/API/会话API.md](Docs/API/会话API.md)** — `GameSession`、回放库、排行榜
+- **[Docs/API/存档格式.md](Docs/API/存档格式.md)** — 信封、账号文件和摘要范围
 
-### 🛠️ 开发指南
-- **[Docs/Development/本地构建.md](Docs/Development/本地构建.md)** — 环境配置、编译、本地开发流程
-- **[Docs/Development/测试指南.md](Docs/Development/测试指南.md)** — 单元测试、集成测试、仿真
-- **[Docs/Development/调试技巧.md](Docs/Development/调试技巧.md)** — 常见问题、调试方法、性能分析
+### 开发与发行
+- **[Docs/Development/本地构建.md](Docs/Development/本地构建.md)**
+- **[Docs/Development/测试指南.md](Docs/Development/测试指南.md)**
+- **[Docs/Development/调试技巧.md](Docs/Development/调试技巧.md)**
+- **[Docs/Production/制作与验证.md](Docs/Production/制作与验证.md)**
+- **[Docs/Release/发行清单.md](Docs/Release/发行清单.md)**
+- **[Docs/Release/Steam指南.md](Docs/Release/Steam指南.md)**
 
-### 🚀 发行与部署
-- **[Docs/Release/发行清单.md](Docs/Release/发行清单.md)** — 发行前检查、版本管理、质量保证
-- **[Docs/Release/Steam指南.md](Docs/Release/Steam指南.md)** — Steam 平台特定配置、上架流程
+没有 `Docs/Design/地图.md`。地图文档在仓库根目录 `地图.md`。
 
 ---
 
@@ -39,147 +44,61 @@
 
 ```
 三步棋/
-├── Core/                       # 规则引擎（独立子项目）
-├── Unity/                      # 主工程（Unity 2022.3.62f3c1）
-├── Tools/                      # 开发脚本与工具
-│   ├── Platform/              # 多平台构建脚本
-│   ├── Simulation/            # 仿真工具
-│   └── Documentation/         # 文档生成脚本
-├── Docs/                       # 技术文档
-│   ├── Architecture/          # 架构设计文档
-│   ├── Design/                # 游戏设计文档
-│   ├── API/                   # API 文档
-│   ├── Development/           # 开发指南
-│   └── Release/               # 发行指南
-├── Archive/                    # 历史资料与原型
-├── Builds/                     # 构建产物
-└── TestResults/               # 测试输出
+├── Core/README.md              # 说明。规则源码不在这里
+├── Unity/                      # Unity 2022.3.62f3c1
+│   └── Assets/SanBuQi/
+│       ├── Runtime/Core/       # SanBuQi.Core
+│       ├── Runtime/Application/
+│       ├── Runtime/Presentation/
+│       ├── Runtime/Infrastructure/
+│       ├── Runtime/Platform/
+│       ├── Content/            # 地图、catalog、rules 的编辑入口
+│       └── Tests/
+├── Tools/
+│   ├── ExportMapDocs.ps1       # 生成根目录 地图.md
+│   ├── Simulation/             # 仿真
+│   ├── Platform/               # 平台构建脚本
+│   └── WeeklyRanks/            # 周榜本机服务
+├── Docs/
+├── Archive/                    # 历史推演，不代表现行规则
+├── 游戏规则.md
+└── 地图.md
 ```
 
----
+没有 `Tools/Documentation/`。没有 `Core/SanBuQi.Core.csproj`。
 
-## 核心模块
+## 规则代码
 
-### 规则核心 (Core)
-独立的 C# 程序集，禁止引用 Unity。
+入口是 `GameEngine.Step(GameState, GameCommand)`。命令是上、下、左、右和结清。`GameEngine` 是静态类。
 
-**关键组件**：
-- `GameEngine.cs` — 唯一的规则结算入口
-- `Models.cs` — 状态结构定义
-- `Pcg32.cs` — 无偏随机数生成器
-- `StateAudit.cs` — 状态验证与审计
-- `MapValidator.cs` — 地图验证规则
+同目录还有 `GameRules.cs`（标准、困难、极限）、`Models.cs`、`Pcg32.cs`、`StateAudit.cs`、`MapValidator.cs`。
 
-**验证**：
-- 31 项 EditMode 测试
-- 160 局仿真验证（4 种策略）
-
-### 应用层 (Application)
-会话管理、存档、续局、回放。
-
-**关键类**：
-- `GameSession.cs` — 单局会话管理
-- `MapCatalog.cs` — 地图池管理
-- `Contracts.cs` — 公共接口
-
-### 表现层 (Presentation)
-UI、输入、反馈、棋盘渲染。
-
-**关键类**：
-- `GamePresenter.cs` — 游戏逻辑呈现
-- `GameInput.cs` — 输入处理
-- `BoardView.cs` — 棋盘渲染
-- `FeedbackPlayer.cs` — 音频反馈
-
-### 基础设施 (Infrastructure)
-文件存储、内容加载、原子化操作。
-
-**关键特性**：
-- 独占锁、临时文件、校验和、备份机制
-- JSON 序列化与反序列化
-
-### 平台 (Platform)
-本地和 Steam 平台适配。
-
----
+EditMode 现有 51 项测试，PlayMode 8 项。仿真脚本会跑 catalog 中的每张图；文档里的 160 局是早先十张标准图的记录，不是这次 13 张图的重跑。
 
 ## 常见任务
 
-### 运行游戏
-```bash
-# 方式1: Unity 编辑器
-Open Unity/Assets/SanBuQi/Scenes/Boot.unity → Play
+在 Unity Hub 中打开 `Unity`，场景 `Assets/SanBuQi/Scenes/Boot.unity`。已构建的 Windows 玩家文件是 `Builds/Windows/SanBuQi.exe`。编辑器菜单 `三步棋 → 构建 Windows 本地版` 调用 `SanBuQi.Editor.ProjectTools.BuildLocal`。`Tools/Verify.ps1` 用同一入口做测试和构建，工程路径是 `Unity/`。
 
-# 方式2: 已构建版本
-./Builds/Windows/SanBuQi.exe
-```
-
-### 运行测试
-```bash
-# 单元测试（EditMode）
-cd Unity && dotnet test
-
-# 仿真验证
+```powershell
 ./Tools/Simulation/Run.ps1 -Seeds 4 -Steps 2000
-
-# 完整验证
 ./Tools/Verify.ps1
+./Tools/ExportMapDocs.ps1
 ```
 
-### 构建
-```bash
-# Windows 本地版
-just build-windows
+仿真和完整验证都需要本机的 Unity 2022.3.62f3c1。仿真还要先完成包导入。测试不通过仓库根目录的 `dotnet test`：Unity 工程没有可供该命令使用的测试 csproj。
 
-# Steam 版本
-just build-steam
-
-# 多平台
-just build
-```
-
-### 文档生成
-```bash
-# 从 JSON 生成地图文档
-./Tools/Documentation/ExportMapDocs.ps1
-```
-
-### 版本更新
-```bash
-# 更新版本号
-just version-bump minor
-```
-
----
-
-## 设计原则
-
-1. **规则独立** — Core 独立于 Unity，便于版本管理和跨平台使用
-2. **确定性** — 相同输入序列产生相同结果，支持完整回放
-3. **模块化** — 清晰的依赖关系，每个模块职责明确
-4. **可验证** — 完整的单元测试 + 仿真验证
-5. **原子化** — 文件操作具有原子性，支持异常恢复
-
----
+`Justfile` 里的 `test` 会进入不存在的 `Core` 项目。`docs-generate` 指向不存在的 `Tools/Documentation/ExportMapDocs.ps1`。`build-windows` 调用 `Tools/Platform/windows.ps1`，该脚本把仓库根目录当作 Unity 工程路径。上述三条不要当成现行入口。`version-bump` 会改根目录 `version.json`，参数可以是 `major`、`minor`、`patch`、`alpha`、`beta`、`rc`。
 
 ## 关键文件
 
 | 文件 | 用途 |
-|------|------|
-| `version.json` | 版本号管理 |
-| `build-config.json` | 多平台构建配置 |
-| `Justfile` | 统一命令入口 |
-| `Unity/Assets/SanBuQi/Content/catalog.json` | 启用地图列表 |
-| `Unity/Assets/SanBuQi/Content/Maps/map-*.json` | 地图数据 |
+| --- | --- |
+| `version.json` | 仍为 1.0.0，构建号 20261119 |
+| `Unity/Assets/SanBuQi/Content/catalog.json` | 13 个启用 ID |
+| `Unity/Assets/SanBuQi/Content/rules.json` | 标准规则 |
+| `Unity/Assets/SanBuQi/Runtime/Core/GameRules.cs` | 困难和极限 |
+| `Unity/Assets/SanBuQi/StreamingAssets/Config/difficulties.json` | 困难模式的配置说明。菜单正文在 `UiText` |
 
----
+默认 Git 分支是 `master`。
 
-## 联系与支持
-
-- **Bug 报告** — 查看 [漏洞记录.md](漏洞记录.md)
-- **功能请求** — 见 [CONTRIBUTING.md](CONTRIBUTING.md)
-- **技术问题** — 查阅 [Docs/Development/](Docs/Development/)
-
----
-
-**最后更新**：2026-11-19
+历史推演在 `Archive/Prototype`，其中的十张图和旧实验不要当成现行说明。

@@ -27,12 +27,31 @@ namespace SanBuQi.Application
                 throw new System.IO.InvalidDataException("对局格式不兼容或数据不完整。");
             StateAudit.Validate(initial);
             StateAudit.Validate(current);
-            if (initial.steps != 0 || initial.dead || current.steps != commands.Count ||
-                StateAudit.Fingerprint(current) != finalHash)
+            if (initial.steps != 0 || initial.dead || current.steps != commands.Count)
                 throw new System.IO.InvalidDataException("对局校验失败。");
             foreach (GameCommand command in commands)
                 if (command < GameCommand.Up || command > GameCommand.Settle)
                     throw new System.IO.InvalidDataException("回放命令无效。");
+            if (StateAudit.Fingerprint(current) == finalHash) return;
+            // 旧摘要不含停留、第二排和光点年龄。只在命令能重放出同一份完整状态时接受，避免改坏这些字段仍能通过。
+            if (StateAudit.FingerprintV1(current) == finalHash && ReplayMatchesCurrent()) return;
+            throw new System.IO.InvalidDataException("对局校验失败。");
+        }
+
+        private bool ReplayMatchesCurrent()
+        {
+            GameState state = initial.Copy();
+            bool legacy = state.rules.lightStay == 0 && state.lights.Count > 0 &&
+                (state.lightAge == null || state.lightAge.Count == 0);
+            foreach (GameCommand command in commands)
+            {
+                StepResult result = legacy
+                    ? GameEngine.StepLegacyReplay(state, command)
+                    : GameEngine.Step(state, command);
+                if (!result.Accepted) return false;
+                state = result.State;
+            }
+            return StateAudit.Fingerprint(state) == StateAudit.Fingerprint(current);
         }
     }
 

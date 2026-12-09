@@ -52,7 +52,7 @@
 合理的拐弯规划、智能的光点收集和适时的债务结清来获得高分。
 
 特性:
-- 10 张独特地图
+- 13 张地图：10 张标准，3 张困难（极限共用这 3 张）
 - 确定性回放系统
 - 本地和云端存档
 - 按键自定义
@@ -71,15 +71,14 @@ CSB: EXEMPT - 没有需要分级的内容
 
 ### 生成 Steam 构建
 
-```bash
-# 1. 设置 Steam App ID
-$env:SANBUQI_STEAM_APP_ID = "your_app_id"
+与代码入口一致的做法：设置 `SANBUQI_STEAM_APP_ID` 后，由 Unity 调用 `SanBuQi.Editor.ProjectTools.BuildSteam`。工程目录是 `Unity/`。
 
-# 2. 构建 Steam 版本
-just build-steam
+`just build-steam` 运行 `Tools/Platform/steam.ps1`。该脚本把仓库根目录当作 `-projectPath`，并用 `-buildWindows64Player`，和 `BuildSteam` 不是同一条命令。它会在输出目录写 `steam_appid.txt`。
 
-# 输出: Builds/Steam/SanBuQi.exe
-#       Builds/Steam/steam_appid.txt
+```powershell
+$env:SANBUQI_STEAM_APP_ID = "实际的 App ID"
+# 再在 Unity 批处理中执行 SanBuQi.Editor.ProjectTools.BuildSteam
+# 约定输出目录见 build-config.json：Builds/Steam/SanBuQi.exe
 ```
 
 ### 使用 Steamworks 工具上传
@@ -178,32 +177,11 @@ ${sdk_path}/steamcmd.sh \
 
 ## Steam 功能集成
 
-### 成就系统（预留）
+`SteamPlatform` 实现 `IPlatformServices`。成就 id 在 `Achievements.cs`，例如 `sbq_light`、`sbq_hard`、`sbq_extreme`。游戏只解锁后台已经建好的 API Name，不会自己创建成就。`SetAchievement` 写在本机，`StoreStats` 才通知 Steam。
 
-```csharp
-// Steam 成就
-// 示例：
-// - 首个 50 分
-// - 生存 100 步
-// - 无结清通关（仅收集）
-```
+排行榜不是一张全球总分榜。困难和极限、每张困难地图、三块指标各自一块，名字是 `sbq_{mode}_{mapId}_{board}`。`board` 为 `score`、`steps` 或 `window`。上传用 KeepBest，只在新最佳时调用。下载当前这块榜的前 100 名。回放留在本地 `leaderboards.json`，不写进 Steam 榜的详情。
 
-### 排行榜（预留）
-
-```csharp
-// Steam 排行榜
-// 维度：
-// - 最高分（全球）
-// - 地图最高分（每张地图）
-// - 最长存活（全球）
-```
-
-### Cloud 存档
-
-在 `SteamPlatform` 中已实现：
-- 自动上传存档
-- 跨设备同步
-- 冲突解决
+客户端没有实现 Steam Remote Storage。跨设备要靠 Steam 后台的 Auto-Cloud，同步哪些账号文件见 [制作与验证](../Production/制作与验证.md)。`SteamPlatform` 的注释写明刷新榜时不重写 Steam 云文件。
 
 ## 更新与维护
 
@@ -214,8 +192,7 @@ ${sdk_path}/steamcmd.sh \
 # 2. 更新版本号
 just version-bump patch
 
-# 3. 构建新版本
-just build-steam
+# 3. 用 ProjectTools.BuildSteam 构建。不要把 just build-steam 当成已经核对过的入口
 
 # 4. 使用 SteamPipe 上传
 # ... (同上)
