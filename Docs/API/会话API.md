@@ -49,7 +49,7 @@ public void RestartCurrentReplay()
 
 `SaveReplay` 把当前对局插到回放库最前。库最多 30 条，并另写一份最新的 `replay.json`。正在看回放时返回 false。
 
-回放从初始状态逐步调用 `GameEngine.Step`。早期记录没有光点年龄时，若结果对不上摘要，会改用 `StepLegacyReplay` 再索引一次。播完或索引完时比对 `StateAudit.Fingerprint`。对不上则停止，并标明回放无效。
+回放从初始状态逐步调用 `GameEngine.Step`。早期记录没有光点年龄时，若结果对不上摘要，会改用 `StepLegacyReplay` 再索引一次。播完或索引完时用 `StateAudit.Matches`：新摘要和旧摘要都可以。对不上则停止，并标明回放无效。加载时如果存的是旧摘要，还会重放命令，确认停留、第二排和光点年龄没有被改坏。
 
 扣血跳转停在发生伤害的那一步之前。结算页可以回看致死一步，再回到原来的结算，不把这次回看写成回放库。
 

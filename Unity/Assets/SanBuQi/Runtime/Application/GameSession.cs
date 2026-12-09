@@ -329,7 +329,7 @@ namespace SanBuQi.Application
             SelectedDamageStep = null;
             if (replayIndex == replay.commands.Count)
             {
-                if (StateAudit.Fingerprint(state) != replay.finalHash) FailReplay("回放记录与对局结果不一致，无法继续播放。");
+                if (!StateAudit.Matches(state, replay.finalHash)) FailReplay("回放记录与对局结果不一致，无法继续播放。");
                 Mode = SessionMode.ReplayFinished;
                 replayPlaying = false;
                 return null;

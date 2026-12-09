@@ -97,7 +97,7 @@ EditMode 现有 51 项测试，PlayMode 8 项。仿真脚本会跑 catalog 中�
 | `Unity/Assets/SanBuQi/Content/catalog.json` | 13 个启用 ID |
 | `Unity/Assets/SanBuQi/Content/rules.json` | 标准规则 |
 | `Unity/Assets/SanBuQi/Runtime/Core/GameRules.cs` | 困难和极限 |
-| `Unity/Assets/SanBuQi/StreamingAssets/Config/difficulties.json` | 菜单里困难项的短说明 |
+| `Unity/Assets/SanBuQi/StreamingAssets/Config/difficulties.json` | 困难模式的配置说明。菜单正文在 `UiText` |
 
 默认 Git 分支是 `master`。
 

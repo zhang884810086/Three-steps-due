@@ -64,38 +64,69 @@ namespace SanBuQi.Core
                 if (due < 0) throw new InvalidDataException("刷新时间无效。");
         }
 
-        public static string Fingerprint(GameState state)
+        // 新对局写入的摘要。在旧摘要之后加上停留、第二排、地图难度和光点年龄。
+        public static string Fingerprint(GameState state) => Digest(state, true);
+
+        // 这些字段加入之前保存的对局用的摘要。字节布局不能改，否则旧存档对不上。
+        public static string FingerprintV1(GameState state) => Digest(state, false);
+
+        public static bool Matches(GameState state, string hash) =>
+            hash == Fingerprint(state) || hash == FingerprintV1(state);
+
+        private static string Digest(GameState state, bool extended)
         {
             using (var stream = new MemoryStream())
             {
                 using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
                 {
-                    writer.Write(state.map.id); writer.Write(state.map.version); writer.Write(state.map.name);
-                    writer.Write(state.map.rows.Length);
-                    foreach (string row in state.map.rows) writer.Write(row);
-                    WriteCell(writer, state.map.start);
-                    Rules rules = state.rules;
-                    writer.Write(rules.version);
-                    foreach (int value in new[] { rules.initialHealth, rules.initialLimit, rules.maximumLimit,
-                        rules.lightCount, rules.settleCost, rules.hungerSteps, rules.limitEvery, rules.bonusEvery,
-                        rules.fastAfter, rules.initialRefreshMs, rules.fastRefreshMs, rules.stepMs }) writer.Write(value);
-                    WriteCell(writer, state.position);
-                    foreach (int value in new[] { state.health, state.score, state.collected, state.combo,
-                        state.bonus, state.settles, state.hunger, state.limit, state.steps, state.lastDirection }) writer.Write(value);
-                    writer.Write(state.timeMs); writer.Write(state.dead); writer.Write(state.cause ?? "");
-                    writer.Write(state.randomState); writer.Write(state.randomStream);
-                    writer.Write(state.queue.Count);
-                    foreach (Direction direction in state.queue) writer.Write((int)direction);
-                    writer.Write(state.corners.Count);
-                    foreach (Cell cell in state.corners) WriteCell(writer, cell);
-                    writer.Write(state.lights.Count);
-                    foreach (Cell cell in state.lights) WriteCell(writer, cell);
-                    writer.Write(state.pending.Count);
-                    foreach (long due in state.pending) writer.Write(due);
+                    WriteV1(writer, state);
+                    if (extended) WriteExtended(writer, state);
                 }
                 using (SHA256 hash = SHA256.Create())
                     return BitConverter.ToString(hash.ComputeHash(stream.ToArray())).Replace("-", "").ToLowerInvariant();
             }
+        }
+
+        private static void WriteV1(BinaryWriter writer, GameState state)
+        {
+            writer.Write(state.map.id); writer.Write(state.map.version); writer.Write(state.map.name);
+            writer.Write(state.map.rows.Length);
+            foreach (string row in state.map.rows) writer.Write(row);
+            WriteCell(writer, state.map.start);
+            Rules rules = state.rules;
+            writer.Write(rules.version);
+            foreach (int value in new[] { rules.initialHealth, rules.initialLimit, rules.maximumLimit,
+                rules.lightCount, rules.settleCost, rules.hungerSteps, rules.limitEvery, rules.bonusEvery,
+                rules.fastAfter, rules.initialRefreshMs, rules.fastRefreshMs, rules.stepMs }) writer.Write(value);
+            WriteCell(writer, state.position);
+            foreach (int value in new[] { state.health, state.score, state.collected, state.combo,
+                state.bonus, state.settles, state.hunger, state.limit, state.steps, state.lastDirection }) writer.Write(value);
+            writer.Write(state.timeMs); writer.Write(state.dead); writer.Write(state.cause ?? "");
+            writer.Write(state.randomState); writer.Write(state.randomStream);
+            writer.Write(state.queue.Count);
+            foreach (Direction direction in state.queue) writer.Write((int)direction);
+            writer.Write(state.corners.Count);
+            foreach (Cell cell in state.corners) WriteCell(writer, cell);
+            writer.Write(state.lights.Count);
+            foreach (Cell cell in state.lights) WriteCell(writer, cell);
+            writer.Write(state.pending.Count);
+            foreach (long due in state.pending) writer.Write(due);
+        }
+
+        private static void WriteExtended(BinaryWriter writer, GameState state)
+        {
+            writer.Write(state.rules.lightStay);
+            writer.Write(state.rules.dualRow);
+            writer.Write(state.map.difficulty ?? "");
+            writer.Write(state.secondTurns);
+            int secondCount = state.secondQueue == null ? 0 : state.secondQueue.Count;
+            writer.Write(secondCount);
+            if (state.secondQueue != null)
+                foreach (Direction direction in state.secondQueue) writer.Write((int)direction);
+            int ageCount = state.lightAge == null ? 0 : state.lightAge.Count;
+            writer.Write(ageCount);
+            if (state.lightAge != null)
+                foreach (int age in state.lightAge) writer.Write(age);
         }
 
         private static void WriteCell(BinaryWriter writer, Cell cell) { writer.Write(cell.x); writer.Write(cell.y); }

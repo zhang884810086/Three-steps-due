@@ -91,9 +91,9 @@ public int NextInt(int bound)
 
 `StateAudit.Validate` 检查上面的约束，包括第二排、停留年龄和分数公式。
 
-`StateAudit.Fingerprint` 是状态的 SHA-256 十六进制小写字符串。它写入地图 id、版本、名称、行、起点，以及规则里的版本、生命、L、光点数、结清、饥饿、升级间隔、连击间隔、加速阈值、两个刷新间隔和 `stepMs`。它也写入位置、生命、死亡原因、分数公式里的各项计数、饥饿、L、步数、逻辑时间、上次方向、随机状态、第一排队列、拐角、普通光点和到期时间。
+`StateAudit.Fingerprint` 是状态的 SHA-256 十六进制小写字符串。它写入地图 id、版本、名称、行、起点，以及规则里的版本、生命、L、光点数、结清、饥饿、升级间隔、连击间隔、加速阈值、两个刷新间隔和 `stepMs`。它也写入位置、生命、死亡原因、分数公式里的各项计数、饥饿、L、步数、逻辑时间、上次方向、随机状态、第一排队列、拐角、普通光点和到期时间。随后再写入 `lightStay`、`dualRow`、`map.difficulty`、`secondTurns`、`secondQueue` 和 `lightAge`。
 
-它不写入 `lightStay`、`dualRow`、`map.difficulty`、`secondQueue`、`secondTurns`、`lightAge`。因此摘要相同并不表示这些字段相同。加载时 `StateAudit.Validate` 仍会检查其中一部分约束。
+`FingerprintV1` 仍是加上这些字段之前的摘要。`RunRecord.Validate` 只在命令能重放出同一份完整状态时接受旧摘要。新保存的对局写入 `Fingerprint`。回放结束用 `StateAudit.Matches`，因此旧摘要和新摘要都能对上重放结果。
 
 ## 事件
 

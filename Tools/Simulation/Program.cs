@@ -15,13 +15,22 @@ namespace SanBuQi.Simulation
                 string root = args.Length > 0 ? args[0] : "Unity/Assets/SanBuQi/Content";
                 int seeds = args.Length > 1 ? int.Parse(args[1]) : 4;
                 int limit = args.Length > 2 ? int.Parse(args[2]) : 2000;
+                string requested = args.Length > 3 ? args[3] : "map";
                 if (seeds < 1 || limit < 1) throw new ArgumentException("Seeds and step limit must be positive.");
-                ContentLoader.Load(root, out Rules rules);
-                Console.WriteLine("map,policy,seed,steps,score,health,collected,settles,cause");
+                if (requested != "map" && requested != "standard" && requested != "hard" && requested != "extreme")
+                    throw new ArgumentException("难度只能是 map、standard、hard 或 extreme。");
+                ContentLoader.Load(root, out Rules standardRules);
+                Console.WriteLine("map,difficulty,policy,seed,steps,score,health,collected,settles,cause");
                 var catalog = ContentLoader.Read<CatalogData>(Path.Combine(root, "catalog.json"));
+                int played = 0;
                 foreach (string id in catalog.enabledMapIds)
                 {
                     MapDefinition map = ContentLoader.Read<MapDefinition>(Path.Combine(root, "Maps", id + ".json"));
+                    string pool = string.IsNullOrEmpty(map.difficulty) ? "standard" : map.difficulty;
+                    if (requested == "standard" && pool != "standard") continue;
+                    if ((requested == "hard" || requested == "extreme") && pool != "hard") continue;
+                    string difficulty = requested == "map" ? pool : requested;
+                    Rules rules = RulesFor(difficulty, standardRules);
                     foreach (string policy in new[] { "random", "nearest", "dodge", "settle" })
                         for (int seed = 0; seed < seeds; seed++)
                         {
@@ -35,10 +44,12 @@ namespace SanBuQi.Simulation
                                 state = result.State;
                                 StateAudit.Validate(state);
                             }
-                            Console.WriteLine(string.Join(",", id, policy, seed, state.steps, state.score, state.health,
+                            played++;
+                            Console.WriteLine(string.Join(",", id, difficulty, policy, seed, state.steps, state.score, state.health,
                                 state.collected, state.settles, state.dead ? state.cause : "limit"));
                         }
                 }
+                if (played == 0) throw new InvalidOperationException("这个难度没有可仿真的地图。");
                 return 0;
             }
             catch (Exception error)
@@ -46,6 +57,13 @@ namespace SanBuQi.Simulation
                 Console.Error.WriteLine(error);
                 return 1;
             }
+        }
+
+        private static Rules RulesFor(string difficulty, Rules standard)
+        {
+            if (difficulty == "hard") return GameRules.Hard.ToRules();
+            if (difficulty == "extreme") return GameRules.Extreme.ToRules();
+            return standard;
         }
 
         private static GameCommand Choose(GameState state, string policy, ref Pcg32 random)

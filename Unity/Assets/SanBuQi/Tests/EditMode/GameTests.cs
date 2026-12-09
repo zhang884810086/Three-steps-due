@@ -310,8 +310,11 @@ namespace SanBuQi.Tests
                 foreach (char cell in row) if (cell == tile) count++;
             return count;
         }
-        [Test] public void UntouchedLightMovesAfterTenSteps()
+        // 这里的 10 是测试自己写入的停留值，用来检查「满 N-1 步还在、第 N 步重抽」。困难和极限的参数是 20。
+        [Test] public void CustomLightStayOfTenRelocatesOnThatStep()
         {
+            Assert.AreEqual(20, GameRules.Hard.LightStay);
+            Assert.AreEqual(20, GameRules.Extreme.LightStay);
             var rows = new[] { "#####", "#S..#", "#####" };
             var rules = new Rules { lightStay = 10, lightCount = 1, initialHealth = 20 };
             var map = new MapDefinition { id = "lane", name = "窄道", rows = rows, start = new Cell(2, 2) };
@@ -325,6 +328,116 @@ namespace SanBuQi.Tests
             Assert.AreEqual(1, state.lights.Count);
             Assert.AreNotEqual(state.position, state.lights[0]);
             StateAudit.Validate(state);
+        }
+        [Test] public void FingerprintChangesWhenExtendedFieldsChange()
+        {
+            MapDefinition map = OpenMap("hard-a");
+            map.difficulty = "hard";
+            GameState state = GameEngine.CreateGame(map, GameRules.Hard.ToRules(), 4);
+            state = GameEngine.Step(state, GameCommand.Right).State;
+            string full = StateAudit.Fingerprint(state);
+            string legacy = StateAudit.FingerprintV1(state);
+            Assert.AreNotEqual(full, legacy);
+
+            GameState age = state.Copy();
+            age.lightAge[0] = 3;
+            Assert.AreNotEqual(full, StateAudit.Fingerprint(age));
+            Assert.AreEqual(legacy, StateAudit.FingerprintV1(age));
+
+            GameState stay = state.Copy();
+            stay.rules.lightStay = 0;
+            Assert.AreNotEqual(full, StateAudit.Fingerprint(stay));
+            Assert.AreEqual(legacy, StateAudit.FingerprintV1(stay));
+
+            GameState row = state.Copy();
+            row.rules.dualRow = 0;
+            Assert.AreNotEqual(full, StateAudit.Fingerprint(row));
+            Assert.AreEqual(legacy, StateAudit.FingerprintV1(row));
+
+            GameState turns = state.Copy();
+            turns.secondTurns = 1;
+            Assert.AreNotEqual(full, StateAudit.Fingerprint(turns));
+            Assert.AreEqual(legacy, StateAudit.FingerprintV1(turns));
+
+            GameState extra = state.Copy();
+            extra.secondQueue.Add(Direction.Left);
+            Assert.AreNotEqual(full, StateAudit.Fingerprint(extra));
+            Assert.AreEqual(legacy, StateAudit.FingerprintV1(extra));
+
+            GameState named = state.Copy();
+            named.map.difficulty = "standard";
+            Assert.AreNotEqual(full, StateAudit.Fingerprint(named));
+            Assert.AreEqual(legacy, StateAudit.FingerprintV1(named));
+        }
+        [Test] public void V1HashLoadsWhenReplayMatchesAndRejectsTamperedExtendedState()
+        {
+            var repository = new FileRepository(directory);
+            GameSession session = Session(repository);
+            session.StartNewGame();
+            session.Submit(GameCommand.Right);
+            session.CompletePresentation();
+            RunRecord record = repository.LoadRun();
+            record.finalHash = StateAudit.FingerprintV1(record.current);
+            Assert.AreNotEqual(StateAudit.Fingerprint(record.current), record.finalHash);
+            repository.SaveRun(record);
+            Assert.AreEqual(1, repository.LoadRun().current.steps);
+
+            record = repository.LoadRun();
+            record.current.lightAge[0] = 4;
+            Assert.Throws<InvalidDataException>(() => repository.SaveRun(record));
+
+            MapDefinition hard = OpenMap("hard-a");
+            hard.difficulty = "hard";
+            var hardSession = new GameSession(new MapCatalog(new[] { hard }, new Rules()), new Rules(), repository, 9);
+            hardSession.StartNewGameForDifficulty("hard");
+            for (int i = 0; i < 6 && !hardSession.Snapshot.dead; i++)
+            {
+                hardSession.Submit(i % 2 == 0 ? GameCommand.Right : GameCommand.Up);
+                hardSession.CompletePresentation();
+            }
+            RunRecord hardRun = repository.LoadRun();
+            Assert.AreEqual(20, hardRun.current.rules.lightStay);
+            hardRun.finalHash = StateAudit.FingerprintV1(hardRun.current);
+            repository.SaveRun(hardRun);
+            hardRun = repository.LoadRun();
+            hardRun.current.rules.lightStay = 10;
+            Assert.Throws<InvalidDataException>(() => repository.SaveRun(hardRun));
+            hardRun = repository.LoadRun();
+            hardRun.current.map.difficulty = "standard";
+            Assert.Throws<InvalidDataException>(() => repository.SaveRun(hardRun));
+            hardRun = repository.LoadRun();
+            hardRun.current.secondTurns = hardRun.current.secondTurns == 0 ? 1 : 0;
+            Assert.Throws<InvalidDataException>(() => repository.SaveRun(hardRun));
+        }
+        [Test] public void LegacyReplayWithV1HashStillPlays()
+        {
+            var repository = new FileRepository(directory);
+            MapDefinition map = OpenMap("legacy-v1");
+            for (int y = 0; y < 21; y++)
+                map.rows[y] = y < 10 ? "##########.##########" : "##########...........";
+            map.rows[10] = "##########S..........";
+            GameState initial = GameEngine.CreateGame(map, new Rules { hungerSteps = 1 }, 1);
+            initial.pending.Add(0);
+            initial.lights.RemoveAt(0);
+            initial.lightAge.Clear();
+            var commands = new List<GameCommand> { GameCommand.Left };
+            GameState final = GameEngine.StepLegacyReplay(initial, commands[0]).State;
+            repository.SaveReplay(new RunRecord {
+                runId = "legacy-v1", initial = initial, current = final, commands = commands,
+                finalHash = StateAudit.FingerprintV1(final)
+            });
+            GameSession session = Session(repository);
+            session.StartReplay();
+            while (session.IndexingDamage) session.IndexReplayDamage();
+            Assert.IsFalse(session.ReplayInvalid);
+            while (session.Mode == SessionMode.Replay)
+            {
+                session.AdvanceReplay();
+                session.CompletePresentation();
+            }
+            Assert.AreEqual(SessionMode.ReplayFinished, session.Mode);
+            Assert.IsFalse(session.ReplayInvalid);
+            Assert.AreEqual(StateAudit.Fingerprint(final), StateAudit.Fingerprint(session.Snapshot));
         }
         [Test] public void HardDualRowAppearsAfterSixFullTurns()
         {
@@ -389,7 +502,7 @@ namespace SanBuQi.Tests
             Assert.AreEqual(0, state.queue.Count);
             Assert.AreEqual(0, state.secondQueue.Count);
             Assert.AreEqual(0, state.secondTurns);
-            Assert.AreEqual(0, state.score);
+            Assert.AreEqual(3, state.score); // 默认结清消耗 5，8 分扣完剩 3。
             Assert.IsFalse(GameEngine.SecondRowVisible(state));
             StateAudit.Validate(state);
 
