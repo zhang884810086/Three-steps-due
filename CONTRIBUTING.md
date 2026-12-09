@@ -44,16 +44,18 @@ Unity Hub → Open → Unity/ 目录 → 选择编辑器 2022.3.62f3c1
 
 ### 3. 运行测试
 
-在 Unity 里打开 `Window → General → Test Runner`，分别运行 EditMode 和 PlayMode。当前是 51 项 EditMode、8 项 PlayMode。
+在 Unity 里打开 `Window → General → Test Runner`，分别运行 EditMode 和 PlayMode。当前是 58 项 EditMode（含 3 个 TestCase）、8 项 PlayMode。
 
-装有 Unity 2022.3.62f3c1 时，也可以在仓库根目录执行：
+装有 Unity 2022.3.62f3c1 时，在仓库根目录执行：
 
 ```powershell
+./Tools/Verify.ps1 -SkipBuild
 ./Tools/Verify.ps1
-./Tools/Simulation/Run.ps1 -Seeds 4 -Steps 2000
+just test
+just verify
 ```
 
-`just test` 会进入不存在的 `Core` 目录。不要用它当测试入口。
+`just test` 就是 `Verify.ps1 -SkipBuild`。`just verify` 在测试通过后构建 Windows 本地版。
 
 ---
 
@@ -280,7 +282,7 @@ stateDiagram-v2
 1. 在 `Unity/Assets/SanBuQi/Content/Maps/` 增加 JSON，或用编辑器菜单里的内部地图编辑器
 2. 正式图须通过 `MapValidator`：21×21、唯一起点 (11,11)、空地连通、至少七格直线
 3. 把 id 写入 `catalog.json`。标准图不要写 `difficulty`，困难图写 `"hard"`
-4. 运行 `./Tools/ExportMapDocs.ps1` 更新根目录 `地图.md`。不要运行 `just docs-generate`，那个配方指向不存在的 `Tools/Documentation/ExportMapDocs.ps1`
+4. 运行 `./Tools/ExportMapDocs.ps1` 或 `just docs-generate` 更新根目录 `地图.md`
 
 ### Q: 如何跨平台测试？
 

@@ -1,10 +1,12 @@
 ﻿param(
-    [string]$UnityEditor = 'C:\Program Files\Unity\Hub\Editor\2022.3.62f3c1\Editor\Unity.exe',
+    [string]$UnityEditor,
     [switch]$SkipBuild
 )
 $ErrorActionPreference = 'Stop'
-$projectRoot = Split-Path $PSScriptRoot -Parent
-$projectPath = Join-Path $projectRoot 'Unity'
+. (Join-Path $PSScriptRoot 'Unity.ps1')
+$projectRoot = Get-SanBuQiRepositoryRoot
+$projectPath = Get-SanBuQiUnityProject
+$UnityEditor = Resolve-SanBuQiUnityEditor -UnityEditor $UnityEditor
 $results = Join-Path $projectRoot 'TestResults'
 New-Item -ItemType Directory -Force $results | Out-Null
 foreach ($platform in @('EditMode', 'PlayMode')) {

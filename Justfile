@@ -12,50 +12,34 @@ set shell := ["powershell", "-Command"]
 # ============================================================================
 
 @verify:
-    echo "🔍 运行完整验证..."
-    just test
-    just lint
-    echo "✅ 完整验证通过"
+    powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Verify.ps1
 
 test:
-    echo "🧪 运行单元测试..."
-    cd Core; dotnet test 2>&1
-    cd ..; cd Unity; dotnet test 2>&1
-    cd ..
+    powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Verify.ps1 -SkipBuild
 
 lint:
-    echo "🔎 代码检查..."
-    echo "✓ 代码检查完成"
+    throw '仓库没有独立的代码检查。请运行 just verify，它会执行 Tools/Verify.ps1。'
 
 simulate:
-    echo "🎮 运行游戏仿真..."
-    cd Tools/Simulation; pwsh Run.ps1 -Seeds 4 -Steps 2000
-    cd ../..
+    powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Simulation/Run.ps1 -Seeds 4 -Steps 2000
 
 # ============================================================================
 # 构建
 # ============================================================================
 
-@build:
-    echo "🔨 构建所有平台..."
-    just build-windows
-    just build-steam
-    echo "✅ 所有构建完成"
+build:
+    powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Platform/windows.ps1
 
 build-windows:
-    echo "🪟 构建 Windows 版本..."
-    pwsh Tools/Platform/windows.ps1
+    powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Platform/windows.ps1
 
 build-steam:
-    echo "🎮 构建 Steam 版本..."
-    pwsh Tools/Platform/steam.ps1
+    powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Platform/steam.ps1
 
 build-macos:
-    echo "🍎 构建 macOS 版本..."
     bash Tools/Platform/macos.sh
 
 build-linux:
-    echo "🐧 构建 Linux 版本..."
     bash Tools/Platform/linux.sh
 
 # ============================================================================
@@ -63,9 +47,7 @@ build-linux:
 # ============================================================================
 
 docs-generate:
-    echo "📝 生成文档..."
-    pwsh Tools/Documentation/ExportMapDocs.ps1
-    echo "✅ 文档生成完成"
+    powershell -NoProfile -ExecutionPolicy Bypass -File Tools/ExportMapDocs.ps1
 
 docs-serve:
     echo "📖 启动文档服务..."
@@ -77,8 +59,7 @@ docs-serve:
 # ============================================================================
 
 version-bump level:
-    echo "📌 版本更新: {{level}}"
-    pwsh Tools/version-bump.ps1 {{level}}
+    powershell -NoProfile -ExecutionPolicy Bypass -File Tools/version-bump.ps1 {{level}}
 
 version-show:
     echo "📌 当前版本:"
@@ -89,10 +70,8 @@ version-show:
 # ============================================================================
 
 @release:
-    echo "🚀 准备发行..."
+    echo "验证会跑测试并构建 Windows 本地版，产物在 Builds/Windows/SanBuQi.exe。"
     just verify
-    just build
-    echo "✅ 发行准备完成，位置: Builds/Releases/"
 
 @release-notes:
     echo "📋 生成发行说明..."
@@ -165,10 +144,10 @@ clean-all: clean
     echo "  just test           - 运行测试"
     echo ""
     echo "构建与发行:"
-    echo "  just build          - 构建所有平台"
-    echo "  just build-windows  - 构建 Windows 版本"
-    echo "  just build-steam    - 构建 Steam 版本"
-    echo "  just release        - 准备发行"
+    echo "  just build          - 构建 Windows 本地版"
+    echo "  just build-windows  - 同上"
+    echo "  just build-steam    - 构建 Steam 版（需要 SANBUQI_STEAM_APP_ID）"
+    echo "  just release        - 跑 Tools/Verify.ps1"
     echo ""
     echo "文档:"
     echo "  just docs-generate  - 生成文档"

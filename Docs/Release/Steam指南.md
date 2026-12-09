@@ -71,14 +71,13 @@ CSB: EXEMPT - 没有需要分级的内容
 
 ### 生成 Steam 构建
 
-与代码入口一致的做法：设置 `SANBUQI_STEAM_APP_ID` 后，由 Unity 调用 `SanBuQi.Editor.ProjectTools.BuildSteam`。工程目录是 `Unity/`。
-
-`just build-steam` 运行 `Tools/Platform/steam.ps1`。该脚本把仓库根目录当作 `-projectPath`，并用 `-buildWindows64Player`，和 `BuildSteam` 不是同一条命令。它会在输出目录写 `steam_appid.txt`。
+`just build-steam` 和 `Tools/Platform/steam.ps1` 都调用 `SanBuQi.Editor.ProjectTools.BuildSteam`。工程目录是 `Unity/`。产物是 `Builds/Steam/SanBuQi.exe`。脚本还会在旁边写 `steam_appid.txt`，方便不从 Steam 客户端启动时调试。构建过程中的 steam 开关写在打进包里的 `platform.json`。
 
 ```powershell
 $env:SANBUQI_STEAM_APP_ID = "实际的 App ID"
-# 再在 Unity 批处理中执行 SanBuQi.Editor.ProjectTools.BuildSteam
-# 约定输出目录见 build-config.json：Builds/Steam/SanBuQi.exe
+./Tools/Platform/steam.ps1
+# 或
+just build-steam
 ```
 
 ### 使用 Steamworks 工具上传
@@ -192,7 +191,7 @@ ${sdk_path}/steamcmd.sh \
 # 2. 更新版本号
 just version-bump patch
 
-# 3. 用 ProjectTools.BuildSteam 构建。不要把 just build-steam 当成已经核对过的入口
+# 3. just build-steam 或 Tools/Platform/steam.ps1
 
 # 4. 使用 SteamPipe 上传
 # ... (同上)
