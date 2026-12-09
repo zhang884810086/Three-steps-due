@@ -38,6 +38,20 @@ namespace SanBuQi.Tests
             return new GameSession(new MapCatalog(new[] { OpenMap("a"), OpenMap("b") }, rules), rules, repository, seed);
         }
 
+        [Test] public void BundleVersionFollowsVersionJson()
+        {
+            Assert.AreEqual("1.0.0", BundleVersion.FromJson("{\"major\":1,\"minor\":0,\"patch\":0,\"label\":\"release\"}"));
+            Assert.AreEqual("1.2.3-beta1", BundleVersion.FromJson("{\"major\":1,\"minor\":2,\"patch\":3,\"label\":\"beta1\"}"));
+            Assert.Throws<FormatException>(() => BundleVersion.FromJson("{\"major\":-1,\"minor\":0,\"patch\":0}"));
+            string path = Path.GetFullPath(Path.Combine(UnityEngine.Application.dataPath, "..", "..", "version.json"));
+            Assert.AreEqual("1.0.0", BundleVersion.Read(path));
+            string configPath = Path.GetFullPath(Path.Combine(UnityEngine.Application.dataPath, "..", "..", "build-config.json"));
+            string config = File.ReadAllText(configPath);
+            StringAssert.Contains("\"scriptingBackend\": \"Mono2x\"", config);
+            StringAssert.Contains("\"stripEngineCode\": false", config);
+            StringAssert.Contains("Assets/SanBuQi/Scenes/Replay.unity", config);
+            StringAssert.Contains("Assets/SanBuQi/Scenes/Ranks.unity", config);
+        }
         [Test] public void PcgMatchesReferenceVector()
         {
             var random = new Pcg32(42, 54);

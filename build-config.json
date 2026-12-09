@@ -40,11 +40,13 @@
     "scenesToBuild": [
       "Assets/SanBuQi/Scenes/Boot.unity",
       "Assets/SanBuQi/Scenes/Frontend.unity",
-      "Assets/SanBuQi/Scenes/Game.unity"
+      "Assets/SanBuQi/Scenes/Game.unity",
+      "Assets/SanBuQi/Scenes/Replay.unity",
+      "Assets/SanBuQi/Scenes/Ranks.unity"
     ],
     "compressionFormat": "Default",
-    "scriptingBackend": "IL2CPP",
+    "scriptingBackend": "Mono2x",
     "optimizeForBrowser": false,
-    "stripEngineCode": true
+    "stripEngineCode": false
   }
 }

@@ -73,7 +73,7 @@
 
 同目录还有 `GameRules.cs`（标准、困难、极限）、`Models.cs`、`Pcg32.cs`、`StateAudit.cs`、`MapValidator.cs`。
 
-EditMode 现有 51 项测试，PlayMode 8 项。仿真脚本会跑 catalog 中的每张图；文档里的 160 局是早先十张标准图的记录，不是这次 13 张图的重跑。
+EditMode 现有 58 项测试（含 3 个 TestCase），PlayMode 8 项。仿真脚本会跑 catalog 中的每张图；文档里的 160 局是早先十张标准图的记录，不是这次 13 张图的重跑。
 
 ## 常见任务
 
@@ -85,9 +85,9 @@ EditMode 现有 51 项测试，PlayMode 8 项。仿真脚本会跑 catalog 中�
 ./Tools/ExportMapDocs.ps1
 ```
 
-仿真和完整验证都需要本机的 Unity 2022.3.62f3c1。仿真还要先完成包导入。测试不通过仓库根目录的 `dotnet test`：Unity 工程没有可供该命令使用的测试 csproj。
+仿真和完整验证都需要本机的 Unity 2022.3.62f3c1。仿真还要先完成包导入。没有可供 `dotnet test` 使用的测试 csproj。
 
-`Justfile` 里的 `test` 会进入不存在的 `Core` 项目。`docs-generate` 指向不存在的 `Tools/Documentation/ExportMapDocs.ps1`。`build-windows` 调用 `Tools/Platform/windows.ps1`，该脚本把仓库根目录当作 Unity 工程路径。上述三条不要当成现行入口。`version-bump` 会改根目录 `version.json`，参数可以是 `major`、`minor`、`patch`、`alpha`、`beta`、`rc`。
+`just test` 运行 `Tools/Verify.ps1 -SkipBuild`。`just verify` 运行完整的 `Tools/Verify.ps1`（测试通过后构建 Windows 本地版）。`just build` 与 `just build-windows` 运行 `Tools/Platform/windows.ps1`，调用 `ProjectTools.BuildLocal`。`just build-steam` 调用 `ProjectTools.BuildSteam`。`just docs-generate` 运行 `Tools/ExportMapDocs.ps1`。`version-bump` 只改根目录 `version.json`，参数可以是 `major`、`minor`、`patch`、`alpha`、`beta`、`rc`。播放器版本在初始化和构建时从这份文件读取。
 
 ## 关键文件
 

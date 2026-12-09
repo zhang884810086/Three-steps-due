@@ -31,23 +31,19 @@ namespace SanBuQi.Editor
                 if (sceneName == "Boot") new GameObject("AppBootstrap", typeof(AppBootstrap));
                 EditorSceneManager.SaveScene(scene, path);
             }
-            EditorBuildSettings.scenes = new[] {
-                new EditorBuildSettingsScene(SceneRoot + "Boot.unity", true),
-                new EditorBuildSettingsScene(SceneRoot + "Frontend.unity", true),
-                new EditorBuildSettingsScene(SceneRoot + "Game.unity", true),
-                new EditorBuildSettingsScene(SceneRoot + "Replay.unity", true),
-                new EditorBuildSettingsScene(SceneRoot + "Ranks.unity", true)
-            };
+            EditorBuildSettings.scenes = System.Array.ConvertAll(ReadBuildProfile().Scenes,
+                path => new EditorBuildSettingsScene(path, true));
             PlayerSettings.companyName = "SanBuQi";
             PlayerSettings.productName = "三步棋";
-            PlayerSettings.bundleVersion = "0.1.0";
+            PlayerSettings.bundleVersion = ReadBundleVersion();
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Standalone, "com.sanbuqi.game");
             PlayerSettings.defaultScreenWidth = 1440; PlayerSettings.defaultScreenHeight = 900;
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.resizableWindow = true;
             PlayerSettings.runInBackground = false;
-            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Standalone, ScriptingImplementation.Mono2x);
-            PlayerSettings.stripEngineCode = false;
+            BuildProfile profile = ReadBuildProfile();
+            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Standalone, profile.Backend);
+            PlayerSettings.stripEngineCode = profile.StripEngineCode;
             var playerSettings = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset")[0]);
             SerializedProperty input = playerSettings.FindProperty("activeInputHandler");
             if (input != null) { input.intValue = 1; playerSettings.ApplyModifiedPropertiesWithoutUndo(); }
@@ -105,13 +101,50 @@ namespace SanBuQi.Editor
                 string output = Path.GetFullPath("../Builds/" + (steam ? "Steam" : "Windows") + "/SanBuQi.exe");
                 Directory.CreateDirectory(Path.GetDirectoryName(output));
                 BuildReport result = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
-                    scenes = new[] { SceneRoot + "Boot.unity", SceneRoot + "Frontend.unity", SceneRoot + "Game.unity", SceneRoot + "Replay.unity", SceneRoot + "Ranks.unity" },
+                    scenes = ReadBuildProfile().Scenes,
                     target = BuildTarget.StandaloneWindows64, locationPathName = output, options = BuildOptions.None
                 });
                 if (result.summary.result != BuildResult.Succeeded) throw new BuildFailedException("Windows 构建失败。");
                 Debug.Log("构建成功 " + output);
             }
             finally { File.WriteAllText(platformPath, old); AssetDatabase.Refresh(); }
+        }
+
+        private static string RepositoryFile(string name)
+        {
+            string path = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", name));
+            if (!File.Exists(path)) throw new BuildFailedException("找不到 " + path);
+            return path;
+        }
+
+        private static string ReadBundleVersion() => BundleVersion.FromJson(File.ReadAllText(RepositoryFile("version.json")));
+
+        private static BuildProfile ReadBuildProfile()
+        {
+            BuildConfigFile config;
+            try { config = JsonConvert.DeserializeObject<BuildConfigFile>(File.ReadAllText(RepositoryFile("build-config.json"))); }
+            catch (JsonException) { throw new BuildFailedException("build-config.json 无法解析。"); }
+            if (config == null || config.common == null || config.common.scenesToBuild == null || config.common.scenesToBuild.Length == 0)
+                throw new BuildFailedException("build-config.json 缺少场景列表。");
+            ScriptingImplementation backend;
+            if (config.common.scriptingBackend == "Mono2x") backend = ScriptingImplementation.Mono2x;
+            else if (config.common.scriptingBackend == "IL2CPP") backend = ScriptingImplementation.IL2CPP;
+            else throw new BuildFailedException("scriptingBackend 只能是 Mono2x 或 IL2CPP。");
+            return new BuildProfile { Scenes = config.common.scenesToBuild, Backend = backend, StripEngineCode = config.common.stripEngineCode };
+        }
+
+        private sealed class BuildConfigFile { public BuildConfigCommon common; }
+        private sealed class BuildConfigCommon
+        {
+            public string[] scenesToBuild;
+            public string scriptingBackend;
+            public bool stripEngineCode;
+        }
+        private sealed class BuildProfile
+        {
+            public string[] Scenes;
+            public ScriptingImplementation Backend;
+            public bool StripEngineCode;
         }
     }
 

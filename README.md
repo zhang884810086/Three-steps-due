@@ -6,7 +6,7 @@ Windows / Unity 二维单机游戏。主菜单可选标准、困难、极限。�
 
 使用 Unity Hub 打开 `Unity` 文件夹。当前已验证编辑器为 **2022.3.62f3c1**。打开 `Assets/SanBuQi/Scenes/Boot.unity`，点击 Play。菜单提供开始游戏、继续游戏、回放库、排行榜、外观、设置和玩法说明。困难和极限的成绩进入排行榜，标准局不进入。
 
-Windows 构建位于 `Builds/Windows/SanBuQi.exe`。编辑器菜单 `三步棋 → 构建 Windows 本地版` 可重新生成。首次导入后，可执行 `三步棋 → 初始化工程` 恢复构建设置、场景和内容副本。
+Windows 构建位于 `Builds/Windows/SanBuQi.exe`。编辑器菜单 `三步棋 → 构建 Windows 本地版`、`just build` 和 `Tools/Platform/windows.ps1` 都调用 `ProjectTools.BuildLocal`。首次导入后，可执行 `三步棋 → 初始化工程` 恢复构建设置、场景和内容副本。播放器版本读仓库根目录的 `version.json`。
 
 菜单支持鼠标，也可用方向键选择、Enter 确认、Esc 返回。对局中用方向键或 WASD 移动，空格清空箭头，Esc 暂停。设置中可调整音量、反馈强度、窗口模式并重绑定主按键。方向键始终保留。一次按下产生一步。
 
