@@ -79,7 +79,11 @@ namespace SanBuQi.Core
             return actions;
         }
 
-        public static StepResult Step(GameState input, GameCommand command)
+        public static StepResult Step(GameState input, GameCommand command) => Step(input, command, false);
+
+        public static StepResult StepLegacyReplay(GameState input, GameCommand command) => Step(input, command, true);
+
+        private static StepResult Step(GameState input, GameCommand command, bool uniformLightSpawn)
         {
             string rejection = Rejection(input, command);
             var events = new List<GameEvent>();
@@ -99,7 +103,7 @@ namespace SanBuQi.Core
             }
             else
             {
-                PlaceDue(state, events);
+                PlaceDue(state, events, uniformLightSpawn);
                 Cell start = state.position;
                 var direction = (Direction)command;
                 bool turn = state.lastDirection != (int)direction;
@@ -272,12 +276,12 @@ namespace SanBuQi.Core
             events.Add(new GameEvent(EventKind.Ended, state.position, state.position));
         }
 
-        private static void PlaceDue(GameState state, List<GameEvent> events)
+        private static void PlaceDue(GameState state, List<GameEvent> events, bool uniformLightSpawn)
         {
             for (int i = 0; i < state.pending.Count;)
             {
                 if (state.pending[i] > state.timeMs) { i++; continue; }
-                Cell? placed = PlaceLight(state);
+                Cell? placed = PlaceLight(state, uniformLightSpawn);
                 if (!placed.HasValue) { i++; continue; }
                 state.pending.RemoveAt(i);
                 events.Add(new GameEvent(EventKind.Spawned, placed.Value, placed.Value));
@@ -332,7 +336,7 @@ namespace SanBuQi.Core
             for (int y = 0; y < map.Height; y++) map.rows[y] = new string(rows[y]);
         }
 
-        private static Cell? PlaceLight(GameState state)
+        private static Cell? PlaceLight(GameState state, bool uniformLightSpawn = false)
         {
             var candidates = new List<Cell>();
             var weights = new List<int>();
@@ -342,7 +346,7 @@ namespace SanBuQi.Core
                 {
                     var cell = new Cell(x, y);
                     if (!state.map.IsOpen(cell) || cell == state.position || state.lights.Contains(cell)) continue;
-                    int weight = LightWeight(state.map, cell);
+                    int weight = uniformLightSpawn ? 1 : LightWeight(state.map, cell);
                     candidates.Add(cell);
                     weights.Add(weight);
                     total += weight;

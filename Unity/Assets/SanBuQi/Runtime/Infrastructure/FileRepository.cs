@@ -116,6 +116,8 @@ namespace SanBuQi.Infrastructure
         private static void Validate(PlayerSettings settings)
         {
             if (string.IsNullOrEmpty(settings.uiTheme)) settings.uiTheme = "modern-flat";
+            if (!Enum.IsDefined(typeof(PieceAppearance), settings.pieceAppearance))
+                settings.pieceAppearance = PieceAppearance.Default;
             if (settings.formatVersion != 1 || settings.bindings == null || settings.bindings.Length != 5 ||
                 float.IsNaN(settings.volume) || settings.volume < 0 || settings.volume > 1 ||
                 float.IsNaN(settings.feedback) || settings.feedback < 0 || settings.feedback > 1 ||

@@ -14,15 +14,18 @@ namespace SanBuQi.Presentation
     {
         private static Color Floor = new Color(.16f, .27f, .31f);
         private static Color FloorDeep = new Color(.10f, .18f, .215f);
-        private static readonly Color PlayerTint = new Color(.65f, .95f, .88f);
+        private static readonly Color PlayerTint = PieceLooks.DefaultColor;
         private static readonly Color LightTint = new Color(1f, .80f, .38f);
 
         private RectTransform menuPiece;
         private RectTransform menuPieceGlow;
+        private Image menuPieceBody;
+        private Image menuPieceLegend;
         private Image menuPushArrow;
         private float menuStride;
 
-        private void BuildTitleScreen(int best, Action start, Action resume, Action replay, string replayLine, Action ranks, Action settings, Action help, Action quit)
+        private void BuildTitleScreen(int best, Action start, Action resume, Action replay, string replayLine, Action ranks, Action settings, Action help,
+            Action quit, Action tutorial, Action appearance, PieceAppearance pieceAppearance)
         {
             menuActive = true;
             menuPulses.Clear();
@@ -42,6 +45,7 @@ namespace SanBuQi.Presentation
             menuStage = new GameObject("MenuStage", typeof(RectTransform)).GetComponent<RectTransform>();
             Place(menuStage, root, TopLeft, plateX, plateY, plateW, plateH);
             BuildStage(menuStage, menuPlate);
+            SetMenuPiece(pieceAppearance);
 
             TextMeshProUGUI title = Label(root, TopRight, -edge, plateY + 16, column, 76, UiText.Get("game.title"),
                 64, Ink, TextAlignmentOptions.Left);
@@ -61,10 +65,13 @@ namespace SanBuQi.Presentation
             first.Select();
             y += 80;
             if (resume != null) y = MenuButton(edge, y, column, 52, UiText.Get("menu.start"), start, false);
+            if (tutorial != null) y = MenuButton(edge, y, column, 52, UiText.Get("tutorial.menu"), tutorial, false);
             if (replay != null)
                 y = MenuButton(edge, y, column, 52, UiText.Get("menu.replay"), replay, false);
             if (ranks != null)
                 y = MenuButton(edge, y, column, 52, UiText.Get("menu.ranks"), ranks, false);
+            if (appearance != null)
+                MenuButton(edge, y, column, 52, UiText.Get("menu.appearance"), appearance, false);
 
             const float small = 148f;
             float smallY = plateY + plateH - 44f;
@@ -76,6 +83,14 @@ namespace SanBuQi.Presentation
 
             noticePlate.transform.SetAsLastSibling();
             flash.transform.SetAsLastSibling();
+        }
+
+        public void SetMenuPiece(PieceAppearance appearance)
+        {
+            var look = PieceLooks.Resolve(appearance);
+            menuPieceBody.sprite = menuPieceLegend.sprite = look.Sprite;
+            menuPieceBody.color = menuPieceLegend.color = look.Tint;
+            menuPieceGlow.gameObject.SetActive(!look.Textured);
         }
 
         private Image replayShown;
@@ -91,8 +106,49 @@ namespace SanBuQi.Presentation
         private int replayBoardToken;
         private int replayFocus = -1;
 
+        private ScrollRect rankScroll;
+        private Button[] rankButtons;
+        private float savedRankScroll=1f;
+        public (string,float) RankPosition() {
+            var focus=EventSystem.current?.currentSelectedGameObject;
+            return (focus!=null?focus.name:null,rankScroll!=null?rankScroll.verticalNormalizedPosition:savedRankScroll);
+        }
+        public void RestoreRankPosition(string key,float position) {
+            if(rankScroll==null)return;
+            Canvas.ForceUpdateCanvases();
+            savedRankScroll=position;
+            rankScroll.verticalNormalizedPosition=position;
+            var target=Array.Find(rankButtons,b=>b.name==key);
+            if(target==null && rankButtons.Length>0)target=rankButtons[0];
+            target?.Select();
+        }
+        public void RankKeyboard() {
+            var kb=UnityEngine.InputSystem.Keyboard.current;
+            if(kb==null || rankScroll==null || ModalOpen)return;
+            var focus=EventSystem.current?.currentSelectedGameObject;
+            if(kb.tabKey.wasPressedThisFrame && rankButtons.Length>0) {
+                int current=Array.FindIndex(rankButtons,b=>b.gameObject==focus);
+                int dir=kb.shiftKey.isPressed?-1:1;
+                rankButtons[(current+dir+rankButtons.Length)%rankButtons.Length].Select();
+            }
+            var selected=EventSystem.current?.currentSelectedGameObject;
+            if(selected!=null && selected.transform.IsChildOf(rankScroll.content)) {
+                var r=selected.GetComponent<RectTransform>();
+                float extent=Mathf.Max(0,rankScroll.content.rect.height-rankScroll.viewport.rect.height);
+                float top=-r.anchoredPosition.y;
+                float offset=(1-rankScroll.verticalNormalizedPosition)*extent;
+                if(extent>0 && selected!=lastRankSelection) {
+                    if(top<offset)rankScroll.verticalNormalizedPosition=1-top/extent;
+                    else if(top+r.rect.height>offset+rankScroll.viewport.rect.height)
+                        rankScroll.verticalNormalizedPosition=1-(top+r.rect.height-rankScroll.viewport.rect.height)/extent;
+                }
+            }
+            lastRankSelection=selected;
+        }
+        private GameObject lastRankSelection;
         public void Ranks(string mode, string mapId, string board, string status, IReadOnlyList<RankMap> maps, IReadOnlyList<RankRow> rows,
-            Action<string> watch, Action<string, string, string> choose, Action back)
+            Action<string> watch, Action<string, string, string> choose, Action back, Action<bool> period=null, bool weekly=false, bool previous=false,
+            WeeklyBoard data=null, MapDefinition mapPreview=null, Action challenge=null, Action history=null, Action rewards=null, Action retry=null)
         {
             menuActive = true;
             SetNavigation(true);
@@ -111,10 +167,28 @@ namespace SanBuQi.Presentation
             plateImage.color = new Color(.05f, .07f, .11f, .94f);
             TextMeshProUGUI heading = Label(plate, TopLeft, 28, 24, 360, 48, UiText.Get("menu.ranks"), Headline, Ink, TextAlignmentOptions.Left);
             heading.fontStyle = FontStyles.Bold;
-            RankChoice(plate, 28, 88, 170, 44, UiText.Get("menu.hard"), mode == "hard", () => choose("hard", mapId, board));
-            RankChoice(plate, 214, 88, 170, 44, UiText.Get("menu.extreme"), mode == "extreme", () => choose("extreme", mapId, board));
-            float mapY = 156f;
-            if (maps != null)
+            if(period!=null) {
+                RankChoice(plate,28,85,170,44,"本周榜",weekly,()=>period(true));
+                RankChoice(plate,214,85,170,44,"长期榜",!weekly,()=>period(false));
+            }
+            RankChoice(plate, 28, 148, 170, 44, UiText.Get("menu.hard"), mode == "hard", () => choose("hard", mapId, board));
+            RankChoice(plate, 214, 148, 170, 44, UiText.Get("menu.extreme"), mode == "extreme", () => choose("extreme", mapId, board));
+            float mapY = 215f;
+            if(weekly) {
+                Label(plate,TopLeft,28,218,360,44,mapPreview?.name ?? "本周地图",Title,Ink,TextAlignmentOptions.Left);
+                if(mapPreview!=null) {
+                    float tile=Mathf.Min(320f/mapPreview.Width,168f/mapPreview.Height);
+                    for(int y=0;y<mapPreview.Height;y++)
+                        for(int x=0;x<mapPreview.Width;x++)
+                            if(mapPreview.rows[y][x]!='#') Box(plate,TopLeft,34+x*tile,274+y*tile,tile-.4f,tile-.4f,FloorDeep,false).raycastTarget=false;
+                }
+                if(data!=null) Label(plate,TopLeft,28,455,364,42,DateTimeOffset.FromUnixTimeSeconds(data.ends).ToOffset(TimeSpan.FromHours(8)).ToString("MM/dd HH:mm")+" 北京时间封榜",Caption,Dim,TextAlignmentOptions.Left);
+                if(!previous && challenge!=null) RankChoice(plate,28,525,364,54,"挑战本周地图",true,challenge);
+                RankChoice(plate,28,600,170,48,previous?"返回本周":"上周结果",previous,history);
+                RankChoice(plate,214,600,170,48,"奖励规则",false,rewards);
+                RankChoice(plate,28,665,364,48,"刷新榜单",false,retry);
+            }
+            if (!weekly && maps != null)
                 for (int i = 0; i < maps.Count; i++)
                 {
                     RankMap map = maps[i];
@@ -131,7 +205,8 @@ namespace SanBuQi.Presentation
             boardImage.color = new Color(.05f, .07f, .11f, .92f);
             string[] boards = { Rankings.Score, Rankings.Steps, Rankings.WindowBoard };
             string[] labels = { "rank.score", "rank.steps", "rank.window" };
-            for (int i = 0; i < boards.Length; i++)
+            if(weekly) Label(boardPlate,TopLeft,28,20,840,48,(previous?"上周最终榜":"本周得分榜")+"  ·  "+(mode=="hard"?"困难":"极限"),Headline,Ink,TextAlignmentOptions.Left);
+            for (int i = 0; !weekly && i < boards.Length; i++)
             {
                 string next = boards[i];
                 RankChoice(boardPlate, 16 + i * 294, 20, 282, 48, UiText.Get(labels[i]), board == next, () => choose(mode, mapId, next));
@@ -151,12 +226,31 @@ namespace SanBuQi.Presentation
             Label(boardPlate, TopLeft, named ? 300 : 104, headY, 180, 28, board == Rankings.Steps ? "步数" : "分数", Caption, Ink, TextAlignmentOptions.Left);
             Label(boardPlate, TopLeft, named ? 470 : 330, headY, 140, 28, board == Rankings.Steps ? "分数" : "步数", Caption, Ink, TextAlignmentOptions.Left);
 
-            float listHeight = 756f - headY;
+            float listHeight = (weekly?667f:756f) - headY;
+            if(weekly && data!=null) {
+                RankRow self=Array.Find(data.rows,r=>r.Self);
+                string summary=self==null?(data.participated?"已参赛 · 暂未进入前 100":"本榜暂无个人成绩"):
+                    $"你  第 {self.Rank} 名   ·   {self.Score} 分";
+                if(previous) {
+                    int sum=0;
+                    foreach(var a in data.awards) {sum+=a.amount;summary+="   "+(a.mode=="hard"?"困难":"极限")+(a.rank>0?$" #{a.rank} +{a.amount}":" 未获奖");}
+                    summary+="   合计 "+sum+" 棋印";
+                } else if(self!=null) {
+                    int r=self.Rank;
+                    summary+="   ·   当前奖励 "+(r==1?20:r<=3?15:r<=10?10:5)+" 棋印";
+                    if(r>1) {
+                        int target=r<=3?1:r<=10?3:10;
+                        summary+=$"   ·   第 {target} 名 {data.rows[target-1].Score} 分";
+                    }
+                }
+                Label(boardPlate,TopLeft,28,752,850,68,summary,Body,Amber,TextAlignmentOptions.Left);
+            }
             RectTransform scroll = new GameObject("RankScroll", typeof(RectTransform), typeof(ScrollRect), typeof(Image)).GetComponent<RectTransform>();
             Place(scroll, boardPlate, TopLeft, 16, headY + 36f, 876, listHeight);
             scroll.GetComponent<Image>().color = Color.clear;
             scroll.GetComponent<Image>().raycastTarget = true;
             ScrollRect scroller = scroll.GetComponent<ScrollRect>();
+            rankScroll=scroller;
             scroller.horizontal = false;
             scroller.vertical = true;
             scroller.movementType = ScrollRect.MovementType.Clamped;
@@ -183,6 +277,7 @@ namespace SanBuQi.Presentation
                 if (named)
                 {
                     TextMeshProUGUI name = Label(content, TopLeft, 80, i * 72f, 200, 64, row.Name ?? "", Body, mine ? Amber : Ink, TextAlignmentOptions.MidlineLeft);
+                    name.richText = false;
                     name.enableWordWrapping = false;
                     name.overflowMode = TextOverflowModes.Ellipsis;
                 }
@@ -190,9 +285,19 @@ namespace SanBuQi.Presentation
                 Label(content, TopLeft, named ? 454 : 314, i * 72f, 140, 64, extra, Body, Ink, TextAlignmentOptions.MidlineLeft);
                 if (!named && mine)
                     Label(content, TopLeft, 500, i * 72f, 150, 64, UiText.Get("rank.best"), Body, Amber, TextAlignmentOptions.MidlineLeft);
+                Button detail=AddButton(content,TopLeft,8,i*72f,650,64,"",()=>{
+                    OpenModal("第 "+row.Rank+" 名");
+                    string nickname=(row.Name??"本机成绩").Replace("<","＜");
+                    ModalText(nickname+"    "+row.Score+" 分    "+row.Steps+" 步",80);
+                    if(row.CanWatch)ModalButton("观看回放",()=>watch(runId));
+                    ModalButton("返回榜单",CloseModal,true);
+                },false);
+                detail.name="成绩 "+row.Rank;
+                detail.targetGraphic.color=Color.clear;
                 if (row.CanWatch)
                     RankChoice(content, 680, i * 72f + 12f, 160, 40, UiText.Get("rank.watch"), false, () => watch(runId));
             }
+            rankButtons=root.GetComponentsInChildren<Button>();
             noticePlate.transform.SetAsLastSibling();
             flash.transform.SetAsLastSibling();
         }
@@ -200,6 +305,7 @@ namespace SanBuQi.Presentation
         private void RankChoice(RectTransform parent, float x, float y, float width, float height, string label, bool selected, Action action)
         {
             Button button = AddButton(parent, TopLeft, x, y, width, height, label, action, selected);
+            button.name=label;
             UseSize(button.GetComponentInChildren<TextMeshProUGUI>(), Body);
             DressMenuButton(button, width, height, selected, selected ? Amber : Accent);
         }
@@ -609,7 +715,7 @@ namespace SanBuQi.Presentation
             plateImage.raycastTarget = false;
             Box(stage, TopLeft, 22, 16, 656, 2, new Color(Ink.r, Ink.g, Ink.b, .40f), false).raycastTarget = false;
             Label(stage, TopLeft, 28, 28, 120, 28, UiText.Get("menu.board"), Body + 2, Ink, TextAlignmentOptions.Left);
-            Legend(stage, 250, Shapes.Disc, PlayerTint, UiText.Get("menu.player"));
+            menuPieceLegend = Legend(stage, 250, Shapes.Disc, PlayerTint, UiText.Get("menu.player"));
             Legend(stage, 380, Shapes.Disc, LightTint, UiText.Get("menu.light"));
             Legend(stage, 510, Shapes.Frame, Accent, UiText.Get("menu.corner"));
             var bits = new List<MapBit>();
@@ -677,10 +783,13 @@ namespace SanBuQi.Presentation
             return arrow;
         }
 
-        private void Legend(RectTransform stage, float x, Sprite sprite, Color color, string caption)
+        private Image Legend(RectTransform stage, float x, Sprite sprite, Color color, string caption)
         {
-            Icon(stage, TopLeft, x, 34, 16, 16, sprite, color).raycastTarget = false;
+            Image icon = Icon(stage, TopLeft, x, 34, 16, 16, sprite, color);
+            icon.raycastTarget = false;
+            icon.preserveAspect = true;
             Label(stage, TopLeft, x + 22, 26, 120, 32, caption, Body, Ink, TextAlignmentOptions.Left);
+            return icon;
         }
 
         private sealed class MapBit
@@ -792,6 +901,8 @@ namespace SanBuQi.Presentation
             body.raycastTarget = false;
             Track(bits, body, x, y, reveal, rows);
             if (!player) return;
+            body.preserveAspect = true;
+            menuPieceBody = body;
             menuPiece = body.rectTransform;
             menuPieceGlow = glow.rectTransform;
         }

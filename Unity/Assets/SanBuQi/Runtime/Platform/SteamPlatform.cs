@@ -28,6 +28,22 @@ namespace SanBuQi.Platform
         private Job current;
         private bool busy;
         private bool initialized;
+        private Callback<GetTicketForWebApiResponse_t> ticketCallback;
+        private HAuthTicket webHandle;
+        private System.Threading.Tasks.TaskCompletionSource<string> webTicket;
+        public string DisplayName => SteamFriends.GetPersonaName();
+        public System.Threading.Tasks.Task<string> WeeklyTicket() {
+            if(webTicket != null && !webTicket.Task.IsFaulted) return webTicket.Task;
+            webTicket = new System.Threading.Tasks.TaskCompletionSource<string>();
+            if(ticketCallback==null) ticketCallback=Callback<GetTicketForWebApiResponse_t>.Create(r=>{
+                if(r.m_hAuthTicket!=webHandle) return;
+                if(r.m_eResult==EResult.k_EResultOK) webTicket.TrySetResult(BitConverter.ToString(r.m_rgubTicket,0,r.m_cubTicket).Replace("-",""));
+                else webTicket.TrySetException(new InvalidOperationException("Steam 登录失败"));
+            });
+            webHandle=SteamUser.GetAuthTicketForWebApi("sbq-weekly");
+            if(webHandle==HAuthTicket.Invalid) webTicket.TrySetException(new InvalidOperationException("Steam 登录失败"));
+            return webTicket.Task;
+        }
         private bool statsDirty;
         private long nextStore;
 
@@ -176,6 +192,8 @@ namespace SanBuQi.Platform
         public void Dispose()
         {
             TryStore(true);
+            ticketCallback?.Dispose();
+            if(ticketCallback!=null && initialized) SteamUser.CancelAuthTicket(webHandle);
             overlay?.Dispose();
             findCall?.Dispose();
             downloadCall?.Dispose();

@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using SanBuQi.Application;
 using SanBuQi.Core;
 using UnityEngine;
 
@@ -9,7 +10,6 @@ namespace SanBuQi.Presentation
     // 只负责把状态画出来。能不能结清、会不会被推，都问 Core。
     public sealed class BoardView : MonoBehaviour
     {
-        private static readonly Color PlayerColor = new Color(.65f, .95f, .88f);
         private static readonly Color LightColor = new Color(1f, .80f, .38f);
         private static readonly Color CornerColor = new Color(.36f, .76f, .70f, .85f);
         private static readonly Color DebtColor = new Color(1f, .70f, .30f);
@@ -105,7 +105,7 @@ namespace SanBuQi.Presentation
             return 1f + (overshoot + 1f) * p * p * p + overshoot * p * p;
         }
 
-        public void Initialize(GameState state)
+        public void Initialize(GameState state, PieceAppearance appearance = PieceAppearance.Default)
         {
             width = state.map.Width; height = state.map.Height;
             root = new GameObject("Root").transform;
@@ -126,13 +126,20 @@ namespace SanBuQi.Presentation
             SpriteRenderer contact = Draw("Contact", player, Shapes.Glow, new Color(0, 0, 0, .5f), 7);
             contact.transform.localScale = new Vector3(.9f, .36f, 1);
             contact.transform.localPosition = new Vector3(.04f, -.18f, 0);
-            Draw("Glow", player, Shapes.Glow, new Color(PlayerColor.r, PlayerColor.g, PlayerColor.b, .5f), 8)
-                .transform.localScale = Vector3.one * 2.2f;
-            Draw("Ring", player, Shapes.Ring, new Color(1f, 1f, 1f, .4f), 9).transform.localScale = Vector3.one * .78f;
-            Draw("Body", player, Shapes.Disc, PlayerColor, 10).transform.localScale = Vector3.one * .58f;
-            SpriteRenderer shine = Draw("Shine", player, Shapes.Disc, new Color(1f, 1f, 1f, .7f), 11);
-            shine.transform.localScale = Vector3.one * .16f;
-            shine.transform.localPosition = new Vector3(-.1f, .12f, 0);
+            var lookPiece = PieceLooks.Resolve(appearance);
+            if (!lookPiece.Textured)
+            {
+                Color color = lookPiece.Tint;
+                Draw("Glow", player, Shapes.Glow, new Color(color.r, color.g, color.b, .5f), 8)
+                    .transform.localScale = Vector3.one * 2.2f;
+                Draw("Ring", player, Shapes.Ring, new Color(1f, 1f, 1f, .4f), 9).transform.localScale = Vector3.one * .78f;
+                SpriteRenderer shine = Draw("Shine", player, Shapes.Disc, new Color(1f, 1f, 1f, .7f), 11);
+                shine.transform.localScale = Vector3.one * .16f;
+                shine.transform.localPosition = new Vector3(-.1f, .12f, 0);
+            }
+            Vector3 size = lookPiece.Sprite.bounds.size;
+            Draw("Body", player, lookPiece.Sprite, lookPiece.Tint, 10).transform.localScale =
+                Vector3.one * (.58f / Mathf.Max(size.x, size.y));
             pushOutline = Draw("NextPushEdge", player, Shapes.Arrow, ArrowInk, 11);
             pushOutline.transform.localScale = Vector3.one * .64f;
             pushArrow = Draw("NextPush", player, Shapes.Arrow, DebtColor, 12);

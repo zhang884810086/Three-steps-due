@@ -15,7 +15,7 @@ namespace SanBuQi.Bootstrap
     public sealed class AppBootstrap : MonoBehaviour
     {
         [Serializable]
-        private sealed class PlatformConfig { public bool steam; public uint appId; }
+        private sealed class PlatformConfig { public bool steam; public uint appId; public string weeklyUrl; }
         private static AppBootstrap instance;
         private IPlatformServices platform;
         private GameSession session;
@@ -44,6 +44,19 @@ namespace SanBuQi.Bootstrap
                 byte[] seedBytes = new byte[8];
                 using (var random = System.Security.Cryptography.RandomNumberGenerator.Create()) random.GetBytes(seedBytes);
                 session = new GameSession(catalog, rules, repository, BitConverter.ToUInt64(seedBytes, 0), platform);
+                string endpoint=Environment.GetEnvironmentVariable("SBQ_WEEKLY_URL") ?? config.weeklyUrl;
+                if(!string.IsNullOrWhiteSpace(endpoint)) {
+                    string folder=Path.Combine(data,"Accounts",platform.AccountId,"Weekly");
+                    if(platform is SteamPlatform steam)
+                        session.Weekly=new WeeklyClient(endpoint,folder,steam.WeeklyTicket,()=>steam.DisplayName);
+                    else if(new Uri(endpoint).IsLoopback) {
+                        Directory.CreateDirectory(folder);
+                        string idFile=Path.Combine(folder,"test-account");
+                        if(!File.Exists(idFile)) File.WriteAllText(idFile,"local-"+Guid.NewGuid().ToString("N"));
+                        session.Weekly=new WeeklyClient(endpoint,folder,()=>System.Threading.Tasks.Task.FromResult(File.ReadAllText(idFile)),()=>Environment.UserName);
+                    }
+                    if(session.Weekly!=null) _=session.Weekly.Flush();
+                }
                 Screen.fullScreen = settings.fullscreen;
                 SceneManager.sceneLoaded += OnSceneLoaded;
 #if UNITY_EDITOR

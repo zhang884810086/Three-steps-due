@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using SanBuQi.Application;
 using SanBuQi.Core;
 using TMPro;
 using UnityEngine;
@@ -14,6 +15,7 @@ namespace SanBuQi.Presentation
     public sealed partial class GameHud : MonoBehaviour
     {
         private const float Column = 288;
+        private const float SideWidth = Column + 48;
         private static float Margin = 32;
         private const float ChipSize = 56;
         private static float ChipGap = 8;
@@ -65,6 +67,8 @@ namespace SanBuQi.Presentation
         private TextMeshProUGUI pauseLabel;
         private TextMeshProUGUI speedLabel;
         private TextMeshProUGUI replayProgress;
+        private Button replayPlayButton, replayBackButton, replayForwardButton, previousDamageButton, nextDamageButton;
+        private TextMeshProUGUI replayDamageStatus;
         private Image[] hearts;
         private Image[] comboDots;
         private Image[] chips;
@@ -85,14 +89,12 @@ namespace SanBuQi.Presentation
         public bool ModalOpen => overlay != null;
 
         // 留给棋盘的屏幕区域，单位是像素。
-        public Rect BoardArea
+        public Rect BoardArea => boardArea == null ? Rect.zero : ScreenBounds(boardArea);
+
+        private Rect ScreenBounds(RectTransform element)
         {
-            get
-            {
-                if (boardArea == null) return Rect.zero;
-                boardArea.GetWorldCorners(corners);
-                return new Rect(corners[0].x, corners[0].y, corners[2].x - corners[0].x, corners[2].y - corners[0].y);
-            }
+            element.GetWorldCorners(corners);
+            return Rect.MinMaxRect(corners[0].x, corners[0].y, corners[2].x, corners[2].y);
         }
 
         public void Initialize()
@@ -124,22 +126,16 @@ namespace SanBuQi.Presentation
             flash.raycastTarget = false;
         }
 
-        public void Menu(int best, Action start, Action resume, Action replay, string replayLine, Action ranks, Action settings, Action help, Action quit)
-            => BuildTitleScreen(best, start, resume, replay, replayLine, ranks, settings, help, quit);
+        public void Menu(int best, Action start, Action resume, Action replay, string replayLine, Action ranks, Action settings, Action help,
+            Action quit, Action tutorial = null, Action appearance = null, PieceAppearance pieceAppearance = PieceAppearance.Default)
+            => BuildTitleScreen(best, start, resume, replay, replayLine, ranks, settings, help, quit, tutorial, appearance, pieceAppearance);
 
-        public void Game(GameState state, bool replay, Action pause, Action settle, Action saveReplay, Action speed, Action stepBack, Action stepForward, Action leave, string leaveLabel = null)
+        public void Game(GameState state, bool replay, Action pause, Action settle, Action saveReplay, Action speed, Action stepBack, Action stepForward, Action leave, string leaveLabel = null, Action previousDamage = null, Action nextDamage = null)
         {
             this.replay = replay;
-            boardArea = new GameObject("BoardArea", typeof(RectTransform)).GetComponent<RectTransform>();
-            boardArea.SetParent(root, false);
-            Stretch(boardArea);
-            SetNavigation(false);
-            const float sideWidth = Column + 48;
-            bool dual = state.rules.dualRow > 0;
-            boardArea.offsetMin = new Vector2(Margin + sideWidth + SpMd, 68);
-            boardArea.offsetMax = new Vector2(-(Margin + sideWidth + SpMd), dual ? -236 : -150);
+            BuildGameFrame(state);
 
-            RectTransform stats = Panel(root, TopLeft, Margin, SpXl, sideWidth, 392);
+            RectTransform stats = Panel(root, TopLeft, Margin, SpXl, SideWidth, 392);
             Label(stats, TopLeft, SpLg, 14, Column, 30, UiText.Get("hud.room"), Body, Dim, TextAlignmentOptions.Left);
             mapName = Label(stats, TopLeft, SpLg, 46, Column, 40, "", Title, Ink, TextAlignmentOptions.Left);
             roomDetails = Label(stats, TopLeft, SpLg, 90, Column, 30, "", Body, Accent, TextAlignmentOptions.Left);
@@ -153,7 +149,7 @@ namespace SanBuQi.Presentation
             for (int i = 0; i < comboDots.Length; i++)
                 comboDots[i] = Box(stats, TopLeft, SpLg + i * 21, 328, 16, 8, Hollow, true);
 
-            RectTransform vitals = Panel(root, TopLeft, Margin, 440, sideWidth, 196);
+            RectTransform vitals = Panel(root, TopLeft, Margin, 440, SideWidth, 196);
             Label(vitals, TopLeft, SpLg, 14, Column, 30, UiText.Get("hud.health"), Body, Dim, TextAlignmentOptions.Left);
             hearts = new Image[Mathf.Min(state.rules.initialHealth, 10)];
             Sprite heart = UiSprites.Get("icons", "heart");
@@ -168,6 +164,50 @@ namespace SanBuQi.Presentation
             Box(vitals, TopLeft, SpLg, 156, Column, 8, Surface, true);
             hungerFill = Box(vitals, TopLeft, SpLg, 156, Column, 8, Accent, true);
 
+            RectTransform actions = Panel(root, TopRight, -Margin, SpXl, SideWidth, replay ? 540 : 342);
+            Button pauseButton = AddButton(actions, TopLeft, SpLg, SpLg, Column, 48, UiText.Get(replay ? "replay.pause" : "game.pause"), pause, false);
+            if (replay)
+            {
+                replayPlayButton = pauseButton;
+                pauseLabel = pauseButton.GetComponentInChildren<TextMeshProUGUI>();
+            }
+            Divider(actions, SpLg, 92, Column);
+            if (replay)
+            {
+                Button speedButton = AddButton(actions, TopLeft, SpLg, 112, Column, 50, "", speed, false);
+                speedLabel = speedButton.GetComponentInChildren<TextMeshProUGUI>();
+                replayProgress = Label(actions, TopLeft, SpLg, 178, Column, 40, "", Body, Ink, TextAlignmentOptions.TopLeft);
+                replayBackButton = AddButton(actions, TopLeft, SpLg, 228, Column, 44, UiText.Get("replay.back"), stepBack, false);
+                replayForwardButton = AddButton(actions, TopLeft, SpLg, 280, Column, 44, UiText.Get("replay.forward"), stepForward, false);
+                previousDamageButton = AddButton(actions, TopLeft, SpLg, 338, Column, 44, UiText.Get("replay.previousDamage"), previousDamage, false);
+                nextDamageButton = AddButton(actions, TopLeft, SpLg, 390, Column, 44, UiText.Get("replay.nextDamage"), nextDamage, false);
+                replayDamageStatus = Label(actions, TopLeft, SpLg, 442, Column, 32, "", Body, Accent, TextAlignmentOptions.Left);
+                if (leave != null)
+                    AddButton(actions, TopLeft, SpLg, 478, Column, 44, string.IsNullOrEmpty(leaveLabel) ? UiText.Get("replay.leave") : leaveLabel, leave, false);
+            }
+            else
+            {
+                BuildSettleButton(actions, 112, settle);
+                settleHint = Label(actions, TopLeft, SpLg, 180, Column, 70, "", Body, Dim, TextAlignmentOptions.TopLeft);
+                Divider(actions, SpLg, 250, Column);
+                AddButton(actions, TopLeft, SpLg, 270, Column, 48, UiText.Get("replay.save"), saveReplay, false);
+                keysHint = Label(root, BottomCenter, 0, 10, 800, 32, "", Body, Dim, TextAlignmentOptions.Center);
+            }
+            SetControls("空格");
+            noticePlate.transform.SetAsLastSibling();
+            flash.transform.SetAsLastSibling();
+        }
+
+        private void BuildGameFrame(GameState state)
+        {
+            bool dual = state.rules.dualRow > 0;
+            boardArea = new GameObject("BoardArea", typeof(RectTransform)).GetComponent<RectTransform>();
+            boardArea.SetParent(root, false);
+            Stretch(boardArea);
+            SetNavigation(false);
+            boardArea.offsetMin = new Vector2(Margin + SideWidth + SpMd, 68);
+            boardArea.offsetMax = new Vector2(-(Margin + SideWidth + SpMd), dual ? -236 : -150);
+
             chips = new Image[Mathf.Min(state.rules.maximumLimit, 12)];
             chipArrows = new Image[chips.Length];
             queueLabel = Label(root, TopCenter, 0, 2, 720, 30, "", Body, Ink, TextAlignmentOptions.Center);
@@ -180,55 +220,19 @@ namespace SanBuQi.Presentation
                 BuildArrowRow(root, secondChips, secondArrows, .74f);
             }
             status = Label(root, TopCenter, 0, dual ? 196 : 112, 720, 30, "", Body, Dim, TextAlignmentOptions.Center);
+        }
 
-            RectTransform actions = Panel(root, TopRight, -Margin, SpXl, sideWidth, replay ? 468 : 342);
-            Button pauseButton = AddButton(actions, TopLeft, SpLg, SpLg, Column, 48, UiText.Get(replay ? "replay.pause" : "game.pause"), pause, false);
-            if (replay) pauseLabel = pauseButton.GetComponentInChildren<TextMeshProUGUI>();
-            Divider(actions, SpLg, 92, Column);
-            if (replay)
-            {
-                Button speedButton = AddButton(actions, TopLeft, SpLg, 112, Column, 50, "", speed, false);
-                speedLabel = speedButton.GetComponentInChildren<TextMeshProUGUI>();
-                replayProgress = Label(actions, TopLeft, SpLg, 178, Column, 40, "", Body, Ink, TextAlignmentOptions.TopLeft);
-                AddButton(actions, TopLeft, SpLg, 228, Column, 44, UiText.Get("replay.back"), stepBack, false);
-                AddButton(actions, TopLeft, SpLg, 280, Column, 44, UiText.Get("replay.forward"), stepForward, false);
-                if (leave != null)
-                    AddButton(actions, TopLeft, SpLg, 340, Column, 48, string.IsNullOrEmpty(leaveLabel) ? UiText.Get("replay.leave") : leaveLabel, leave, false);
-            }
-            else
-            {
-                settleButton = AddButton(actions, TopLeft, SpLg, 112, Column, 52, "", settle, false);
-                settleLabel = settleButton.GetComponentInChildren<TextMeshProUGUI>();
-                settleHint = Label(actions, TopLeft, SpLg, 180, Column, 70, "", Body, Dim, TextAlignmentOptions.TopLeft);
-                Divider(actions, SpLg, 250, Column);
-                AddButton(actions, TopLeft, SpLg, 270, Column, 48, UiText.Get("replay.save"), saveReplay, false);
-                keysHint = Label(root, BottomCenter, 0, 10, 800, 32, "", Body, Dim, TextAlignmentOptions.Center);
-            }
-            SetControls("空格");
-            noticePlate.transform.SetAsLastSibling();
-            flash.transform.SetAsLastSibling();
+        private void BuildSettleButton(RectTransform parent, float y, Action settle)
+        {
+            settleButton = AddButton(parent, TopLeft, SpLg, y, Column, 52, "", settle, false);
+            settleLabel = settleButton.GetComponentInChildren<TextMeshProUGUI>();
         }
 
         public void UpdateState(GameState state, int best)
         {
             if (state == null || status == null) return;
-            mapName.text = state.map.name;
-            string mode = state.rules.initialHealth == 1 ? "menu.extreme"
-                : state.map.difficulty == "hard" ? "menu.hard" : "menu.easy";
-            roomDetails.text = UiText.Format("hud.roomDetails", UiText.Get(mode), state.steps);
-            for (int i = 0; i < hearts.Length; i++)
-                hearts[i].color = i >= state.health ? Hollow : state.health == 1 ? Danger : Accent;
-            int left = state.rules.hungerSteps - state.hunger;
-            hungerText.text = UiText.Format("hud.hungerLeft", left);
-            hungerFill.rectTransform.sizeDelta = new Vector2(Column * left / state.rules.hungerSteps, SpXs);
-            float remaining = left / (float)state.rules.hungerSteps;
-            hungerFill.color = remaining <= .2f ? Danger : remaining <= .4f ? Amber : Accent;
-            hungerText.color = remaining <= .4f ? hungerFill.color : Ink;
             scoreText.text = state.score.ToString();
-            comboText.text = UiText.Format("hud.combo", state.combo);
-            for (int i = 0; i < comboDots.Length; i++)
-                comboDots[i].color = i < state.combo % state.rules.bonusEvery ? Amber : Hollow;
-            bestText.text = UiText.Format("hud.best", Mathf.Max(best, replay ? 0 : state.score));
+            if (mapName != null) UpdateGameStats(state, best);
 
             int slots = Mathf.Min(state.limit, chips.Length);
             bool reserveDual = state.rules.dualRow > 0 && secondChips != null;
@@ -272,8 +276,31 @@ namespace SanBuQi.Presentation
             settleButton.interactable = can;
             Tint(settleButton, can ? Amber : Surface);
             settleLabel.color = can ? Night : Dim;
-            settleHint.text = can ? UiText.Format("hud.canSettle", state.rules.settleCost) : GameEngine.Rejection(state, GameCommand.Settle);
-            settleHint.color = can ? Amber : Dim;
+            if (settleHint != null)
+            {
+                settleHint.text = can ? UiText.Format("hud.canSettle", state.rules.settleCost) : GameEngine.Rejection(state, GameCommand.Settle);
+                settleHint.color = can ? Amber : Dim;
+            }
+        }
+
+        private void UpdateGameStats(GameState state, int best)
+        {
+            mapName.text = state.map.name;
+            string mode = state.rules.initialHealth == 1 ? "menu.extreme"
+                : state.map.difficulty == "hard" ? "menu.hard" : "menu.easy";
+            roomDetails.text = UiText.Format("hud.roomDetails", UiText.Get(mode), state.steps);
+            for (int i = 0; i < hearts.Length; i++)
+                hearts[i].color = i >= state.health ? Hollow : state.health == 1 ? Danger : Accent;
+            int left = state.rules.hungerSteps - state.hunger;
+            hungerText.text = UiText.Format("hud.hungerLeft", left);
+            hungerFill.rectTransform.sizeDelta = new Vector2(Column * left / state.rules.hungerSteps, SpXs);
+            float remaining = left / (float)state.rules.hungerSteps;
+            hungerFill.color = remaining <= .2f ? Danger : remaining <= .4f ? Amber : Accent;
+            hungerText.color = remaining <= .4f ? hungerFill.color : Ink;
+            comboText.text = UiText.Format("hud.combo", state.combo);
+            for (int i = 0; i < comboDots.Length; i++)
+                comboDots[i].color = i < state.combo % state.rules.bonusEvery ? Amber : Hollow;
+            bestText.text = UiText.Format("hud.best", Mathf.Max(best, replay ? 0 : state.score));
         }
 
         public void SetControls(string settleKey)
@@ -296,6 +323,19 @@ namespace SanBuQi.Presentation
         public void SetReplayHold(bool held)
         {
             if (pauseLabel != null) pauseLabel.text = UiText.Get(held ? "replay.resume" : "replay.pause");
+        }
+        public void SetReplayControls(bool enabled, bool held, bool finished, bool canBack, bool canForward,
+            bool previousDamage, bool nextDamage, string damageStatus)
+        {
+            if (replayPlayButton == null) return;
+            replayPlayButton.interactable = enabled;
+            SetReplayHold(held);
+            if (finished) pauseLabel.text = UiText.Get("replay.again");
+            replayBackButton.interactable = canBack;
+            replayForwardButton.interactable = canForward;
+            previousDamageButton.interactable = previousDamage;
+            nextDamageButton.interactable = nextDamage;
+            replayDamageStatus.text = damageStatus;
         }
         public void SetReplayProgress(int step, int total)
         {
@@ -381,11 +421,14 @@ namespace SanBuQi.Presentation
             dialog.sizeDelta = new Vector2(dialog.sizeDelta.x, modalY + 24);
         }
 
-        public void ModalText(string value, float height, float size = 0)
+        public void ModalText(string value, float height, float size = 0) => ModalLabel(value,height,size);
+
+        public TextMeshProUGUI ModalLabel(string value, float height, float size = 0)
         {
             if (size <= 0) size = Body;
-            Label(dialog, TopCenter, 0, modalY, ModalWidth, height, value, size, Ink, TextAlignmentOptions.TopLeft);
+            var label=Label(dialog, TopCenter, 0, modalY, ModalWidth, height, value, size, Ink, TextAlignmentOptions.TopLeft);
             AdvanceDialog(height + SpMd);
+            return label;
         }
 
         public void ModalColumns(string left, string right)
@@ -572,7 +615,7 @@ namespace SanBuQi.Presentation
             Color face = primary ? Accent : Surface;
             Tint(button, face);
             button.targetGraphic.CrossFadeColor(face, 0f, true, true);
-            button.onClick.AddListener(() => action());
+            if (action != null) button.onClick.AddListener(() => action());
             Image focus = Box((RectTransform)button.transform, new Vector2(0, .5f), 8, 0, 3, 18, primary ? Night : Ink, false);
             focus.raycastTarget = false;
             button.gameObject.AddComponent<ButtonSpring>().SetFocusMark(focus);

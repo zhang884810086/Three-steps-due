@@ -634,6 +634,220 @@ namespace SanBuQi.Tests
             Assert.IsNull(session.Submit(GameCommand.Right)); session.Resume(); session.Submit(GameCommand.Right);
             session.StartNewGame(); Assert.AreEqual(0, session.Snapshot.steps); Assert.IsTrue(session.CanAcceptInput);
         }
+        [Test] public void TutorialPartsCanEachStartAndDemonstrateTheirRule()
+        {
+            var repository = new FileRepository(directory);
+            GameSession session = Session(repository);
+
+            StepResult Press(GameCommand command)
+            {
+                StepResult result = session.Submit(command);
+                Assert.IsNotNull(result);
+                session.CompletePresentation();
+                StateAudit.Validate(session.Snapshot);
+                return result;
+            }
+
+            session.StartTutorial(TutorialPart.Settle);
+            Assert.AreEqual(GameCommand.Down, session.TutorialCommand);
+            Assert.AreEqual(5, session.Snapshot.score);
+            Assert.IsFalse(GameEngine.CanSettle(session.Snapshot));
+            Assert.IsNull(session.Submit(GameCommand.Settle));
+            Assert.IsTrue(Press(GameCommand.Down).Accepted);
+            Assert.IsTrue(GameEngine.CanSettle(session.Snapshot));
+            Assert.AreEqual(GameCommand.Settle, session.TutorialCommand);
+            Assert.AreEqual(EventKind.Settled, Press(GameCommand.Settle).Events[0].Kind);
+            Assert.IsEmpty(session.Snapshot.queue);
+            Assert.AreEqual(0, session.Snapshot.score);
+            Assert.AreEqual(SessionMode.Finished, session.Mode);
+            Assert.IsNull(session.TutorialCommand);
+
+            session.StartTutorial(TutorialPart.Tail);
+            string before = StateAudit.Fingerprint(session.Snapshot);
+            Assert.IsFalse(Press(GameCommand.Left).Accepted);
+            Assert.AreEqual(before, StateAudit.Fingerprint(session.Snapshot));
+            Assert.AreEqual(SessionMode.Finished, session.Mode);
+            session.Pause();
+            Assert.AreEqual(SessionMode.Paused, session.Mode);
+            session.Resume();
+            Assert.AreEqual(SessionMode.Finished, session.Mode);
+
+            session.StartTutorial(TutorialPart.Repay);
+            StepResult repay = Press(GameCommand.Right);
+            Assert.AreEqual(EventKind.Moved, repay.Events[0].Kind);
+            Assert.AreEqual(EventKind.Pushed, repay.Events[1].Kind);
+            Assert.AreEqual(new Cell(4, 5), session.Snapshot.position);
+            Assert.AreEqual(SessionMode.Finished, session.Mode);
+
+            session.StartTutorial(TutorialPart.Turn);
+            Assert.IsTrue(Press(GameCommand.Right).Accepted);
+            CollectionAssert.AreEqual(new[] { Direction.Right }, session.Snapshot.queue);
+            Assert.AreEqual(SessionMode.Playing, session.Mode);
+            Assert.IsTrue(Press(GameCommand.Up).Accepted);
+            CollectionAssert.AreEqual(new[] { Direction.Right, Direction.Up }, session.Snapshot.queue);
+            Assert.AreEqual(SessionMode.Finished, session.Mode);
+
+            session.StartTutorial(TutorialPart.Score);
+            Assert.IsTrue(Press(GameCommand.Right).Accepted);
+            Assert.AreEqual(1, session.Snapshot.score);
+            Assert.AreEqual(SessionMode.Finished, session.Mode);
+            Assert.IsFalse(repository.HasRun);
+            Assert.IsEmpty(repository.LoadProfile().scores);
+        }
+        [Test] public void TutorialRetryAndExitPreserveTheSavedGameAndReplay()
+        {
+            var repository = new FileRepository(directory);
+            GameSession session = Session(repository);
+            session.StartNewGame();
+            session.Submit(GameCommand.Right);
+            session.CompletePresentation();
+            Assert.IsTrue(session.SaveReplay());
+            string saved = repository.LoadRun().finalHash;
+            session.ReturnToMenu();
+
+            session.StartTutorial(TutorialPart.Score);
+            string initial = StateAudit.Fingerprint(session.Snapshot);
+            session.Submit(GameCommand.Right);
+            session.CompletePresentation();
+            Assert.IsFalse(session.SaveReplay());
+            session.StartTutorial(TutorialPart.Score);
+            Assert.AreEqual(initial, StateAudit.Fingerprint(session.Snapshot));
+            Assert.IsTrue(session.HasRun);
+            session.ReturnToMenu();
+
+            Assert.IsNull(session.ActiveTutorial);
+            Assert.AreEqual(saved, repository.LoadRun().finalHash);
+            Assert.AreEqual(saved, repository.LoadReplay().finalHash);
+            session.ContinueGame();
+            Assert.AreEqual(saved, StateAudit.Fingerprint(session.Snapshot));
+            Assert.IsTrue(session.Submit(GameCommand.Up).Accepted);
+        }
+        [Test] public void ReplayDamageJumpStopsBeforeTheStepAndCoalescesMultipleHits()
+        {
+            var repository = new FileRepository(directory);
+            var rules = new Rules { hungerSteps = 1 };
+            GameState initial = GameEngine.CreateGame(OpenMap(), rules, 42);
+            initial.position = new Cell(21, 11);
+            var commands = new List<GameCommand> { GameCommand.Right, GameCommand.Right, GameCommand.Right };
+            GameState final = initial;
+            foreach (GameCommand command in commands) final = GameEngine.Step(final, command).State;
+            repository.SaveReplay(new RunRecord { runId = "damage", initial = initial, current = final,
+                commands = commands, finalHash = StateAudit.Fingerprint(final) });
+            GameSession session = Session(repository);
+            session.StartReplay();
+            Assert.IsFalse(session.CanJumpToDamage(true));
+            session.IndexReplayDamage();
+            Assert.IsFalse(session.CanJumpToDamage(false));
+            Assert.IsTrue(session.JumpToDamage(true));
+            Assert.AreEqual(1, session.SelectedDamageStep);
+            Assert.AreEqual(0, session.ReplayCursor);
+            Assert.IsFalse(session.ReplayPlaying);
+            Assert.IsTrue(session.JumpToDamage(true));
+            Assert.AreEqual(2, session.SelectedDamageStep);
+            Assert.AreEqual(3, session.Snapshot.health);
+            Assert.IsTrue(session.JumpToDamage(false));
+            Assert.AreEqual(1, session.SelectedDamageStep);
+            StepResult hit = session.AdvanceReplay();
+            session.CompletePresentation();
+            Assert.AreEqual(3, hit.State.health);
+            Assert.IsNull(session.SelectedDamageStep);
+            Assert.IsTrue(session.JumpToDamage(false));
+            Assert.AreEqual(1, session.SelectedDamageStep);
+            Assert.IsTrue(session.JumpToDamage(true));
+            Assert.IsTrue(session.JumpToDamage(true));
+            Assert.AreEqual(3, session.SelectedDamageStep);
+            Assert.IsFalse(session.CanJumpToDamage(true));
+            Assert.IsTrue(session.AdvanceReplay().State.dead);
+            session.CompletePresentation();
+            Assert.IsNull(session.AdvanceReplay());
+            Assert.AreEqual(SessionMode.ReplayFinished, session.Mode);
+            Assert.IsTrue(session.JumpToDamage(false));
+            session.RestartCurrentReplay();
+            Assert.AreEqual(0, session.ReplayCursor);
+            Assert.IsTrue(session.CanJumpToDamage(true));
+        }
+
+        [Test] public void ReplayDeathReviewReturnsToTheUnsavedOriginalResult()
+        {
+            var repository = new FileRepository(directory);
+            GameSession session = Session(repository);
+            session.StartNewGame();
+            while (session.Mode == SessionMode.Playing)
+            {
+                session.Submit(GameCommand.Right);
+                session.CompletePresentation();
+            }
+            string hash = StateAudit.Fingerprint(session.Snapshot);
+            Assert.IsTrue(session.StartDeathReview());
+            Assert.AreEqual(ReplayOrigin.Result, session.ReplaySource);
+            while (session.IndexingDamage) session.IndexReplayDamage();
+            Assert.IsTrue(session.SeekDeathStep());
+            Assert.IsFalse(session.Snapshot.dead);
+            Assert.IsTrue(session.AdvanceReplay().State.dead);
+            session.CompletePresentation();
+            Assert.IsFalse(session.SaveReplay());
+            session.ReturnToResult();
+            Assert.AreEqual(SessionMode.Finished, session.Mode);
+            Assert.IsFalse(session.HasRun);
+            Assert.AreEqual(hash, StateAudit.Fingerprint(session.Snapshot));
+            Assert.AreEqual(hash, repository.LoadRun().finalHash);
+            Assert.AreEqual(1, repository.LoadProfile().scores.Count);
+            Assert.IsFalse(repository.HasReplay);
+            Assert.IsTrue(session.SaveReplay());
+            Assert.AreEqual(hash, repository.LoadReplay().finalHash);
+        }
+
+        [Test] public void ReplayDamageIndexRejectsCommandsThatDoNotReproduceTheFinalState()
+        {
+            var repository = new FileRepository(directory);
+            GameSession session = Session(repository);
+            session.StartNewGame();
+            session.Submit(GameCommand.Right);
+            session.CompletePresentation();
+            Assert.IsTrue(session.SaveReplay());
+            RunRecord replay = repository.LoadReplay();
+            replay.commands[0] = GameCommand.Left;
+            repository.SaveReplay(replay);
+            session.StartReplay();
+            session.IndexReplayDamage();
+            Assert.IsTrue(session.ReplayInvalid);
+            Assert.IsFalse(session.CanJumpToDamage(true));
+            Assert.IsFalse(session.CanOperateReplay);
+            Assert.IsNotEmpty(session.Notice);
+        }
+
+        [Test] public void ReplayDamageIndexSupportsLegacyUniformLightSpawns()
+        {
+            var repository = new FileRepository(directory);
+            MapDefinition map = OpenMap("legacy");
+            for (int y = 0; y < 21; y++)
+                map.rows[y] = y < 10 ? "##########.##########" : "##########...........";
+            map.rows[10] = "##########S..........";
+            GameState initial = GameEngine.CreateGame(map, new Rules { hungerSteps = 1 }, 1);
+            initial.pending.Add(0);
+            initial.lights.RemoveAt(0);
+            initial.lightAge.Clear();
+            var commands = new List<GameCommand> { GameCommand.Left };
+            GameState final = GameEngine.StepLegacyReplay(initial, commands[0]).State;
+            string expected = StateAudit.Fingerprint(final);
+            Assert.AreNotEqual(expected, StateAudit.Fingerprint(GameEngine.Step(initial, commands[0]).State));
+            repository.SaveReplay(new RunRecord { runId = "legacy", initial = initial, current = final,
+                commands = commands, finalHash = expected });
+
+            GameSession session = Session(repository);
+            session.StartReplay();
+            session.IndexReplayDamage();
+            Assert.IsTrue(session.IndexingDamage);
+            session.IndexReplayDamage();
+            Assert.IsFalse(session.IndexingDamage);
+            Assert.IsTrue(session.JumpToDamage(true));
+            Assert.AreEqual(0, session.ReplayCursor);
+            Assert.AreEqual(expected, StateAudit.Fingerprint(session.AdvanceReplay().State));
+            session.CompletePresentation();
+            Assert.IsTrue(session.RewindReplay());
+            Assert.AreEqual(expected, StateAudit.Fingerprint(session.AdvanceReplay().State));
+        }
+
         [Test] public void ReplayMatchesFinalHashAndDoesNotWriteSaveOrProfile()
         {
             var repository = new FileRepository(directory); GameSession session = Session(repository); session.StartNewGame();

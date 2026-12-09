@@ -1,0 +1,5 @@
+- insert:
+    - id: sanbuqi-workbench
+      name: '@local/sanbuqi-workbench'
+      config:
+        projectRoot: ''

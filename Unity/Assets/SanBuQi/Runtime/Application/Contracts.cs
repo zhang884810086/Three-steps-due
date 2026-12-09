@@ -15,8 +15,10 @@ namespace SanBuQi.Application
         public GameState current;
         public List<GameCommand> commands = new List<GameCommand>();
         public string finalHash;
+        public string weeklyToken;
+        public long weeklyEnds;
         public RunRecord Copy() => new RunRecord {
-            formatVersion = formatVersion, runId = runId, initial = initial.Copy(), current = current.Copy(),
+            weeklyToken = weeklyToken, weeklyEnds = weeklyEnds, formatVersion = formatVersion, runId = runId, initial = initial.Copy(), current = current.Copy(),
             commands = new List<GameCommand>(commands), finalHash = finalHash
         };
         public void Validate()
@@ -79,6 +81,8 @@ namespace SanBuQi.Application
         }
     }
 
+    public enum PieceAppearance { Default = 0, Jade = 1, Chalcedony = 2, Amethyst = 3 }
+
     [Serializable]
     public sealed class PlayerSettings
     {
@@ -88,6 +92,7 @@ namespace SanBuQi.Application
         public bool fullscreen;
         public string uiTheme = "modern-flat";
         public bool useSprites = true;
+        public PieceAppearance pieceAppearance = PieceAppearance.Default;
         public string[] bindings = { "<Keyboard>/w", "<Keyboard>/s", "<Keyboard>/a", "<Keyboard>/d", "<Keyboard>/space" };
     }
 

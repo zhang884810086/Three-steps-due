@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "SanBuQi workbench",
+    "description": "A game-dev toolbox for the SanBuQi project, opened from the sidebar foot: a balance lab that runs rule simulations and summarizes the results, build and test controls with live logs, and a map library with structural validation and enable toggles.",
+    "detail": "docs/DETAIL.md"
+  }
+}

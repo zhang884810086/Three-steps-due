@@ -17,7 +17,7 @@ foreach ($folder in @('Core','Application','Infrastructure')) {
     $sources += Get-ChildItem -LiteralPath (Join-Path $projectRoot "Unity\Assets\SanBuQi\Runtime\$folder") -Filter '*.cs' -Recurse | Select-Object -ExpandProperty FullName
 }
 $executable = Join-Path $output 'Simulation.exe'
-& $mono $compiler /nologo /langversion:9.0 /target:exe "/out:$executable" "/reference:$json" "/reference:$netstandard" @sources (Join-Path $PSScriptRoot 'Program.cs')
+& $mono $compiler /nologo /langversion:9.0 /target:exe "/out:$executable" "/reference:$json" "/reference:$netstandard" /reference:System.Net.Http.dll @sources (Join-Path $PSScriptRoot 'Program.cs')
 if ($LASTEXITCODE -ne 0) { throw '仿真编译失败。' }
 Copy-Item -LiteralPath $json -Destination $output -Force
 & $mono $executable (Join-Path $projectRoot 'Unity\Assets\SanBuQi\Content') $Seeds $Steps

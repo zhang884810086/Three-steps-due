@@ -1,7 +1,9 @@
 using System.Collections;
+using System.IO;
 using NUnit.Framework;
 using SanBuQi.Application;
 using SanBuQi.Core;
+using SanBuQi.Infrastructure;
 using SanBuQi.Presentation;
 using TMPro;
 using UnityEngine;
@@ -16,6 +18,31 @@ namespace SanBuQi.Tests
 {
     public sealed class PresentationTests
     {
+        [UnityTest]
+        public IEnumerator WeeklyResultsShowBothAwardsAndOpenTheSelectedRow()
+        {
+            var events = new GameObject("RankUI", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            var hud = new GameObject("RankHUD").AddComponent<GameHud>();
+            try {
+                hud.Initialize();
+                var data = new WeeklyBoard {
+                    rows = new[] { new RankRow { Rank=1, Name="棋手", Score=30, Steps=65, Self=true } },
+                    awards = new[] { new WeeklyAward { mode="hard",rank=1,amount=20 }, new WeeklyAward { mode="extreme",rank=3,amount=15 } }
+                };
+                hud.Ranks("hard","map","score","",null,data.rows,null,(m,id,b)=>{},()=>{},_=>{},true,true,data,null,null,()=>{},()=>{},()=>{});
+                Assert.IsTrue(System.Array.Exists(hud.GetComponentsInChildren<TextMeshProUGUI>(), t=>t.text.Contains("合计 35 棋印")));
+                hud.RestoreRankPosition("成绩 1",1);
+                var row=EventSystem.current.currentSelectedGameObject.GetComponent<Button>();
+                row.onClick.Invoke();
+                Assert.IsTrue(hud.ModalOpen);
+                hud.CloseModal();
+                Assert.AreSame(row.gameObject,EventSystem.current.currentSelectedGameObject);
+            } finally {
+                Object.Destroy(hud.gameObject);Object.Destroy(events);
+            }
+            yield return null;
+        }
+
         [UnityTest]
         public IEnumerator MenuAndBoardCanRenderWithChineseFont()
         {
@@ -69,6 +96,135 @@ namespace SanBuQi.Tests
             yield return null;
         }
 
+        [UnityTest]
+        public IEnumerator AppearancePickerSavesTheChoiceAndUsesItOnTheBoard()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "SanBuQiAppearance-" + System.Guid.NewGuid().ToString("N"));
+            var store = new SettingsRepository(directory);
+            PlayerSettings settings = store.Load();
+            string content = Path.Combine(UnityEngine.Application.streamingAssetsPath, "Content");
+            MapCatalog catalog = ContentLoader.Load(content, out Rules rules);
+            var repository = new FileRepository(Path.Combine(directory, "Runs"));
+            var session = new GameSession(catalog, rules, repository, 42);
+            var events = new GameObject("AppearanceTestUi", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            var camera = new GameObject("AppearanceTestCamera", typeof(Camera), typeof(AudioListener));
+            camera.tag = "MainCamera";
+            var presenter = new GameObject("AppearanceTestPresenter").AddComponent<GamePresenter>();
+            Button FindButton(string key) => System.Array.Find(presenter.GetComponentsInChildren<Button>(),
+                button => button.GetComponentInChildren<TextMeshProUGUI>().text == UiText.Get(key));
+            try
+            {
+                presenter.Initialize(session, settings, () => store.Save(settings), _ => Assert.Fail("Appearance stays on the main menu."));
+                Button entry = FindButton("menu.appearance");
+                entry.Select();
+                entry.onClick.Invoke();
+                Assert.IsTrue(presenter.GetComponentInChildren<GameHud>().AppearanceOpen);
+                Assert.IsFalse(entry.gameObject.activeInHierarchy);
+                foreach (var option in new[] { ("appearance.jade", "Jade"), ("appearance.chalcedony", "Chalcedony"), ("appearance.amethyst", "Amethyst") })
+                {
+                    Button card = FindButton(option.Item1);
+                    Assert.IsTrue(System.Array.Exists(card.GetComponentsInChildren<Image>(),
+                        image => image.sprite != null && image.sprite.name == option.Item2));
+                }
+
+                FindButton("appearance.jade").Select();
+                Assert.AreEqual(PieceAppearance.Default, store.Load().pieceAppearance);
+                FindButton("appearance.apply").onClick.Invoke();
+                Assert.AreEqual(PieceAppearance.Jade, store.Load().pieceAppearance);
+                FindButton("appearance.default").onClick.Invoke();
+                Assert.AreEqual(PieceAppearance.Jade, store.Load().pieceAppearance);
+                FindButton("appearance.apply").onClick.Invoke();
+                Assert.AreEqual(PieceAppearance.Default, store.Load().pieceAppearance);
+                Button amethyst = FindButton("appearance.amethyst");
+                amethyst.onClick.Invoke();
+                FindButton("appearance.apply").onClick.Invoke();
+                Assert.IsTrue(System.Array.Exists(amethyst.GetComponentsInChildren<TextMeshProUGUI>(),
+                    label => label.text == UiText.Get("appearance.selected")));
+                FindButton("appearance.chalcedony").onClick.Invoke();
+                FindButton("menu.main").onClick.Invoke();
+                Assert.AreSame(entry.gameObject, events.GetComponent<EventSystem>().currentSelectedGameObject);
+                Assert.IsFalse(repository.HasRun);
+                Assert.AreEqual(SessionMode.Menu, session.Mode);
+                Object.Destroy(presenter.gameObject);
+                yield return null;
+
+                PlayerSettings reloaded = store.Load();
+                Assert.AreEqual(PieceAppearance.Amethyst, reloaded.pieceAppearance);
+                session.StartNewGame();
+                presenter = new GameObject("AppearanceTestBoardPresenter").AddComponent<GamePresenter>();
+                presenter.Initialize(session, reloaded, () => store.Save(reloaded), _ => { });
+                Transform player = presenter.GetComponentInChildren<BoardView>().transform.Find("Root/Player");
+                Assert.AreEqual("Amethyst", player.Find("Body").GetComponent<SpriteRenderer>().sprite.name);
+                Assert.IsNotNull(player.Find("NextPush"));
+                Assert.IsNull(player.Find("Ring"));
+            }
+            finally
+            {
+                if (presenter != null) Object.Destroy(presenter.gameObject);
+                Object.Destroy(events);
+                Object.Destroy(camera);
+                if (Directory.Exists(directory)) Directory.Delete(directory, true);
+            }
+            yield return null;
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [UnityTest]
+        public IEnumerator TutorialDirectionKeyCollectsLightAndAdvancesAutomatically()
+        {
+            string content = Path.Combine(UnityEngine.Application.streamingAssetsPath, "Content");
+            var catalog = ContentLoader.Load(content, out Rules rules);
+            var repository = new FileRepository(Path.Combine(Path.GetTempPath(), "SanBuQiTutorial-" + System.Guid.NewGuid().ToString("N")));
+            var session = new GameSession(catalog, rules, repository, 42);
+            session.StartTutorial(TutorialPart.Score);
+
+            var camera = new GameObject("TutorialTestCamera", typeof(Camera), typeof(AudioListener));
+            camera.tag = "MainCamera";
+            var presenter = new GameObject("TutorialTestPresenter").AddComponent<GamePresenter>();
+            InputSettings.UpdateMode previousMode = InputSystem.settings.updateMode;
+            InputSettings.BackgroundBehavior previousBackground = InputSystem.settings.backgroundBehavior;
+#if UNITY_EDITOR
+            InputSettings.EditorInputBehaviorInPlayMode previousEditor = InputSystem.settings.editorInputBehaviorInPlayMode;
+            InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+#endif
+            InputSystem.settings.updateMode = InputSettings.UpdateMode.ProcessEventsManually;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+            try
+            {
+                string destination = null;
+                presenter.Initialize(session, new PlayerSettings(), () => { }, scene => destination = scene);
+                yield return new WaitForSecondsRealtime(.6f);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.RightArrow));
+                InputSystem.Update();
+                yield return null;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                InputSystem.Update();
+
+                Assert.AreEqual(1, session.Snapshot.score);
+                Assert.AreEqual(SessionMode.Finished, session.Mode);
+                Assert.IsNull(destination);
+                float deadline = Time.realtimeSinceStartup + 5f;
+                while (destination == null && Time.realtimeSinceStartup < deadline) yield return null;
+                Assert.AreEqual("Game", destination);
+                Assert.AreEqual(TutorialPart.Turn, session.ActiveTutorial);
+                Assert.IsFalse(repository.HasRun);
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(keyboard);
+                InputSystem.settings.updateMode = previousMode;
+                InputSystem.settings.backgroundBehavior = previousBackground;
+#if UNITY_EDITOR
+                InputSystem.settings.editorInputBehaviorInPlayMode = previousEditor;
+#endif
+                Object.Destroy(presenter.gameObject);
+                Object.Destroy(camera);
+            }
+            yield return null;
+            LogAssert.NoUnexpectedReceived();
+        }
+
         [Test]
         public void KeyboardProducesOneCommandPerPress()
         {
@@ -109,6 +265,62 @@ namespace SanBuQi.Tests
                 InputSystem.settings.editorInputBehaviorInPlayMode = previousEditor;
 #endif
             }
+        }
+
+        [UnityTest]
+        public IEnumerator DeathReviewPlaysOneStepAndReturnsToTheOriginalResult()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "SanBuQiDeathReview-" + System.Guid.NewGuid().ToString("N"));
+            var repository = new FileRepository(directory);
+            var rules = new Rules { initialHealth = 1, hungerSteps = 1 };
+            var rows = new string[21];
+            for (int y = 0; y < rows.Length; y++) rows[y] = new string('.', 21);
+            rows[10] = "..........S..........";
+            var map = new MapDefinition { id = "test", name = "测试", rows = rows };
+            var session = new GameSession(new MapCatalog(new[] { map }, rules), rules, repository, 42);
+            session.StartNewGame();
+            foreach (GameCommand command in new[] { GameCommand.Right, GameCommand.Left, GameCommand.Up, GameCommand.Down })
+            {
+                GameState state = session.Snapshot;
+                if (state.lights.Contains(GameEngine.Offset(state.position, (Direction)command))) continue;
+                session.Submit(command);
+                session.CompletePresentation();
+                break;
+            }
+            Assert.AreEqual(SessionMode.Finished, session.Mode);
+            string final = StateAudit.Fingerprint(session.Snapshot);
+            var camera = new GameObject("ReviewCamera", typeof(Camera), typeof(AudioListener));
+            camera.tag = "MainCamera";
+            var presenter = new GameObject("ReviewPresenter").AddComponent<GamePresenter>();
+            Button FindButton(string key) => System.Array.Find(presenter.GetComponentsInChildren<Button>(),
+                button => button.GetComponentInChildren<TextMeshProUGUI>().text == UiText.Get(key));
+            try
+            {
+                presenter.Initialize(session, new PlayerSettings(), () => { }, _ => Assert.Fail("Review should stay in the Game scene."));
+                float deadline = Time.realtimeSinceStartup + 10f;
+                while (FindButton("replay.deathReview") == null && Time.realtimeSinceStartup < deadline) yield return null;
+                Assert.IsNotNull(FindButton("replay.deathReview"));
+                FindButton("replay.deathReview").onClick.Invoke();
+                Assert.AreEqual(ReplayOrigin.Result, session.ReplaySource);
+                deadline = Time.realtimeSinceStartup + 5f;
+                while (session.Mode != SessionMode.ReplayFinished && Time.realtimeSinceStartup < deadline) yield return null;
+                Assert.AreEqual(SessionMode.ReplayFinished, session.Mode);
+                Assert.AreEqual(1, session.ReplayCursor);
+                FindButton("replay.previousDamage").onClick.Invoke();
+                Assert.AreEqual(0, session.ReplayCursor);
+                Assert.AreEqual(1, session.Snapshot.health);
+                FindButton("replay.backToResult").onClick.Invoke();
+                Assert.AreEqual(SessionMode.Finished, session.Mode);
+                Assert.AreEqual(final, StateAudit.Fingerprint(session.Snapshot));
+                Assert.IsFalse(repository.HasReplay);
+            }
+            finally
+            {
+                Object.Destroy(presenter.gameObject);
+                Object.Destroy(camera);
+            }
+            yield return null;
+            LogAssert.NoUnexpectedReceived();
         }
     }
 }

@@ -10,6 +10,10 @@ namespace SanBuQi.Presentation
     // 把会话接到输入、棋盘和界面上。每个场景建一个，场景切换时销毁。
     public sealed class GamePresenter : MonoBehaviour
     {
+        private static readonly TutorialPart[] TutorialParts = (TutorialPart[])Enum.GetValues(typeof(TutorialPart));
+        private const float TutorialResultSeconds = 2.2f;
+        private const float TutorialFadeSeconds = .36f;
+
         private GameSession session;
         private PlayerSettings settings;
         private Action saveSettings;
@@ -23,7 +27,10 @@ namespace SanBuQi.Presentation
         private bool endShown;
         private int replaySpeed = 1;
         private bool stepping;
+        private bool deathReviewPending;
         private Coroutine playback;
+        private Coroutine tutorialTransition;
+        private bool tutorialFading;
         private int bestBefore;
         private int closedAtFrame = -1;
         private string lastNotice = "";
@@ -47,11 +54,13 @@ namespace SanBuQi.Presentation
             hud.Initialize();
             if (SceneManager.GetActiveScene().name == "Ranks")
             {
+                if(session.WeeklyTab) { BuildWeekly(); return; }
                 session.NoteRankStatus();
                 hud.Ranks(session.RankMode, session.RankMapId, session.RankBoard, session.RankStatus, session.RankedMaps(), session.RankRows(),
                     runId => Go(() => session.StartLeaderboardReplay(runId)),
                     (mode, map, board) => { session.RankMode = mode; session.RankMapId = map; session.RankBoard = board; RebuildHud(); },
-                    ToMenu);
+                    ToMenu, SetPeriod);
+                hud.RestoreRankPosition(session.RankFocus,session.RankScroll);
             }
             else if (SceneManager.GetActiveScene().name == "Replay")
             {
@@ -64,7 +73,8 @@ namespace SanBuQi.Presentation
                     session.HasReplay ? (Action)(() => navigate("Replay")) : null,
                     "",
                     () => navigate("Ranks"),
-                    () => Settings(null), () => Help(null), UnityEngine.Application.Quit);
+                    () => Settings(null), () => Help(null), UnityEngine.Application.Quit, () => StartTutorial(TutorialParts[0]),
+                    Appearance, settings.pieceAppearance);
             }
             else
             {
@@ -73,20 +83,93 @@ namespace SanBuQi.Presentation
                 {
                     board = new GameObject("Board").AddComponent<BoardView>();
                     board.transform.SetParent(transform);
-                    board.Initialize(state);
+                    board.Initialize(state, settings.pieceAppearance);
                 }
-                hud.Game(state, session.IsReplay, session.IsReplay ? (Action)ToggleReplay : Pause, () => Submit(GameCommand.Settle), SaveReplay, CycleSpeed, StepBack, StepForward, session.IsReplay ? (Action)ToReplayList : null, session.RankingReplay ? UiText.Get("rank.back") : null);
+                if (session.ActiveTutorial is TutorialPart part) BuildTutorialHud(state, part);
+                else hud.Game(state, session.IsReplay, session.IsReplay ? (Action)ToggleReplay : Pause,
+                    () => Submit(GameCommand.Settle), SaveReplay, CycleSpeed, StepBack, StepForward,
+                    session.IsReplay ? (Action)LeaveReplay : null, session.IsReplay ? ReplayReturnLabel : null,
+                    () => JumpToDamage(false), () => JumpToDamage(true));
                 hud.UpdateState(state, bestBefore);
-                if (session.IsReplay) hud.SetReplayProgress(state.steps, session.ReplayLength);
+                if (session.IsReplay)
+                {
+                    hud.SetReplayProgress(state.steps, session.ReplayLength);
+                    RefreshReplayControls();
+                }
                 hud.SetSpeed(replaySpeed);
                 hud.SetControls(SettleKey);
                 board.Frame(hud.BoardArea);
                 StarSky.Fit(Camera.main);
+                if (session.ActiveTutorial is TutorialPart lesson)
+                {
+                    ShowTutorialInstruction(lesson, state);
+                    tutorialFading = true;
+                    tutorialTransition = StartCoroutine(EnterTutorial());
+                }
             }
             lastNotice = session.Notice;
             hud.SetNotice(lastNotice);
         }
 
+        private WeeklyBoard weeklyData;
+        private string weeklyStatus="";
+        private int weeklyRequest;
+        private bool weeklyBusy;
+        private float weeklyRefresh;
+        private void SetPeriod(bool weekly) {
+            weeklyRequest++;weeklyBusy=false;session.WeeklyTab=weekly;weeklyRefresh=0;RebuildHud();
+        }
+        private void BuildWeekly() {
+            string mode=session.WeeklyMode;
+            if(weeklyData==null && session.Weekly!=null) {
+                weeklyData=session.Weekly.Cached(mode,session.PreviousWeek);
+                if(weeklyData!=null)weeklyStatus="缓存 · "+DateTimeOffset.FromUnixTimeSeconds(weeklyData.fetched).LocalDateTime.ToString("MM/dd HH:mm");
+            }
+            hud.Ranks(mode,weeklyData?.map,Rankings.Score,session.Weekly==null?"周榜服务尚未连接":weeklyStatus,null,weeklyData?.rows,
+                token=>Go(()=>session.WatchWeekly(token,weeklyData.map,mode)),
+                (next,map,board)=>{session.WeeklyMode=next;ResetWeekly();},ToMenu,SetPeriod,true,session.PreviousWeek,weeklyData,
+                weeklyData==null?null:session.WeeklyMap(weeklyData.map),weeklyData!=null && session.Weekly!=null?(Action)ConfirmWeekly:null,
+                ()=>{session.PreviousWeek=!session.PreviousWeek;ResetWeekly();},()=>{
+                    hud.OpenModal("周榜奖励");escape=Close;
+                    hud.ModalText("困难榜、极限榜分别发奖，可以同时获得。",64);
+                    hud.ModalText("第 1 名  20 棋印     第 2–3 名  15 棋印\n第 4–10 名  10 棋印     第 11–100 名  5 棋印",100);
+                    hud.ModalButton("返回",Close,true);
+                },()=>weeklyRefresh=0);
+            hud.RestoreRankPosition(session.RankFocus,session.RankScroll);
+        }
+        private void ResetWeekly() { weeklyRequest++;weeklyBusy=false;weeklyData=null;weeklyStatus="正在读取";weeklyRefresh=0;RebuildHud(); }
+        private async void ReadWeekly() {
+            if(session.Weekly==null || weeklyBusy || hud.ModalOpen || Time.unscaledTime<weeklyRefresh) return;
+            weeklyBusy=true;int request=++weeklyRequest;
+            try {
+                await session.Weekly.Flush();
+                var result=await session.Weekly.Request("board",session.WeeklyMode,session.PreviousWeek);
+                if(this==null || request!=weeklyRequest)return;
+                foreach(var row in result.rows) row.CanWatch=row.Self && session.HasWeeklyReplay(row.RunId);
+                weeklyData=result;weeklyStatus="更新于 "+DateTime.Now.ToString("HH:mm")+"    周榜棋印 "+result.balance;
+            } catch(Exception) { if(this!=null && request==weeklyRequest)weeklyStatus="连接失败，可刷新重试"; }
+            if(this==null || request!=weeklyRequest)return;
+            weeklyBusy=false;weeklyRefresh=Time.unscaledTime+60;
+            if(!hud.ModalOpen)RebuildHud();
+        }
+        private void ConfirmWeekly() {
+            if(!session.HasRun){StartWeekly();return;}
+            hud.OpenModal(UiText.Get("menu.unfinished"));escape=Close;
+            hud.ModalText(UiText.Get("menu.unfinishedBody"),72);
+            hud.ModalButton("保留原局",Close,true);
+            hud.ModalButton("放弃原局并参赛",StartWeekly);
+        }
+        private async void StartWeekly() {
+            if(session.Weekly==null)return;
+            int request=++weeklyRequest;
+            string mode=session.WeeklyMode;
+            hud.OpenModal("正在连接周榜");escape=()=>{weeklyRequest++;weeklyBusy=false;Close();};
+            hud.ModalButton("取消",escape,true);
+            try {
+                var data=await session.Weekly.Request("start",mode);
+                if(this!=null && request==weeklyRequest)Go(()=>session.StartWeekly(data,mode));
+            } catch(Exception) {if(this!=null && request==weeklyRequest){Close();hud.SetNotice("周榜连接失败，请重试");weeklyBusy=false;}}
+        }
         private float nextRankCheck;
         private void RefreshRanksView()
         {
@@ -107,8 +190,13 @@ namespace SanBuQi.Presentation
             // 标题界面没有棋盘。换场景前模式可能已经变成回放，这里不能去演。
             if (board == null)
             {
-                if (SceneManager.GetActiveScene().name == "Ranks") RefreshRanksView();
-                if (hud.ModalOpen && input.PausePressed) escape?.Invoke();
+                if (SceneManager.GetActiveScene().name == "Ranks") {
+                    hud.RankKeyboard();
+                    if(session.WeeklyTab) ReadWeekly(); else if(!hud.ModalOpen) RefreshRanksView();
+                    if(input.PausePressed && hud.ModalOpen && escape==null){hud.CloseModal();return;}
+                    if(input.PausePressed && !hud.ModalOpen){ToMenu();return;}
+                }
+                if ((hud.ModalOpen || hud.AppearanceOpen) && input.PausePressed) escape?.Invoke();
                 if (session.Notice != lastNotice) { lastNotice = session.Notice; hud.SetNotice(lastNotice); }
                 return;
             }
@@ -125,12 +213,8 @@ namespace SanBuQi.Presentation
                 GameCommand? command = input.ReadCommand();
                 if (command.HasValue) Submit(command.Value);
             }
-            if (session.Mode == SessionMode.Replay && session.ReplayPlaying && !animating && !board.Introducing)
-            {
-                StepResult result = session.AdvanceReplay();
-                if (result != null && result.Accepted) playback = StartCoroutine(Animate(result));
-            }
-            if (!animating && !board.Introducing && !endShown && (session.Mode == SessionMode.Finished || session.Mode == SessionMode.ReplayFinished)) EndMenu();
+            if (session.IsReplay) UpdateReplay();
+            if (!animating && !board.Introducing && !endShown && session.Mode == SessionMode.Finished) EndMenu();
             if (session.Notice != lastNotice) { lastNotice = session.Notice; hud.SetNotice(lastNotice); }
         }
 
@@ -139,24 +223,35 @@ namespace SanBuQi.Presentation
             if (board == null) return;
             board.Frame(hud.BoardArea);
             StarSky.Fit(Camera.main);
+            hud.LayoutTutorialGuide();
         }
 
         private void Submit(GameCommand command)
         {
-            if (board == null || hud.ModalOpen || animating || !session.CanAcceptInput) return;
+            if (board == null || hud.ModalOpen || animating || tutorialFading || !session.CanAcceptInput) return;
             board.SkipIntro();
             StepResult result = session.Submit(command);
-            if (result == null) return;
-            if (result.Accepted) StartCoroutine(Animate(result));
+            bool tutorial = session.ActiveTutorial.HasValue;
+            if (result == null)
+            {
+                if (tutorial) hud.SetNotice(UiText.Get("tutorial.tryKey"), 2f);
+                return;
+            }
+            if (tutorial) hud.SetNotice("");
+            if (result.Accepted)
+            {
+                if (tutorial) hud.LockTutorialGuide();
+                playback = StartCoroutine(Animate(result));
+            }
             else
             {
                 lastNotice = session.Notice;
                 feedback.Refuse(settings.volume);
-                hud.SetNotice(result.Reason, 3f);
+                if (!tutorial || session.Mode != SessionMode.Finished) hud.SetNotice(result.Reason, 3f);
             }
         }
 
-        // 状态已经由会话提交并保存。这里只按事件顺序把这一步演出来，演完再放开输入。
+        // 状态已经由会话提交。这里只按事件顺序演出这一步，演完再放开输入。
         private IEnumerator Animate(StepResult result)
         {
             animating = true;
@@ -174,7 +269,7 @@ namespace SanBuQi.Presentation
                 if (entry.Kind == EventKind.Moved || entry.Kind == EventKind.Pushed)
                 {
                     Vector3 from = board.World(entry.From), to = board.World(entry.To);
-                    float duration = .13f / replaySpeed;
+                    float duration = (session.ActiveTutorial.HasValue ? .28f : .13f) / replaySpeed;
                     for (float time = 0; time < duration;)
                     {
                         if (session.Mode != SessionMode.Paused && !ReplayHeld())
@@ -199,44 +294,184 @@ namespace SanBuQi.Presentation
             board.Sync(result.State);
             hud.UpdateState(result.State, bestBefore);
             if (session.IsReplay) hud.SetReplayProgress(result.State.steps, session.ReplayLength);
+            if (session.ActiveTutorial is TutorialPart part && session.TutorialCommand.HasValue)
+                ShowTutorialInstruction(part, result.State);
             session.CompletePresentation();
             stepping = false;
             animating = false;
             playback = null;
+            if (session.IsReplay && result.State.steps == session.ReplayLength) session.AdvanceReplay();
         }
 
         private bool ReplayHeld() => session.IsReplay && !session.ReplayPlaying && !stepping;
 
+        private void RememberRank() {
+            if(hud!=null && SceneManager.GetActiveScene().name=="Ranks" && !hud.ModalOpen)
+                (session.RankFocus,session.RankScroll)=hud.RankPosition();
+        }
         private void Go(Action begin)
         {
             // 先停掉这份界面，避免它在场景卸掉之前把回放往前推一步。
             enabled = false;
+            RememberRank();
             Attempt(() => { begin(); navigate("Game"); });
             if (this != null) enabled = true;
         }
         private void ToMenu()
         {
             enabled = false;
+            CancelTutorialTransition();
             if (playback != null) StopCoroutine(playback);
             session.ReturnToMenu();
             navigate("Frontend");
         }
 
-        private void ToReplayList()
+        private string ReplayReturnLabel => UiText.Get(session.ReplaySource switch
         {
+            ReplayOrigin.Result => "replay.backToResult",
+            ReplayOrigin.Leaderboard => "rank.back",
+            _ => "replay.leave"
+        });
+
+        private void LeaveReplay()
+        {
+            deathReviewPending = false;
+            CancelPlayback();
+            if (session.ReplaySource == ReplayOrigin.Result)
+            {
+                session.ReturnToResult();
+                board.CutTo(session.Snapshot);
+                RebuildHud();
+                EndMenu();
+                return;
+            }
             bool ranking = session.RankingReplay;
             enabled = false;
-            if (playback != null) StopCoroutine(playback);
             session.ReturnToMenu();
             navigate(ranking ? "Ranks" : "Replay");
         }
 
         private void RebuildHud()
         {
-            if (hud != null) Destroy(hud.gameObject);
+            if (hud != null) { RememberRank(); Destroy(hud.gameObject); }
             BuildHud();
         }
         private void Close() { hud.CloseModal(); escape = null; closedAtFrame = Time.frameCount; }
+
+        private static string TutorialKey(TutorialPart part) => "tutorial." + part.ToString().ToLowerInvariant();
+
+        private void CancelTutorialTransition()
+        {
+            if (tutorialTransition != null) StopCoroutine(tutorialTransition);
+            tutorialTransition = null;
+            tutorialFading = false;
+        }
+
+        private void StartTutorial(TutorialPart part)
+        {
+            CancelTutorialTransition();
+            CancelPlayback();
+            Go(() => session.StartTutorial(part));
+        }
+
+        private void BuildTutorialHud(GameState state, TutorialPart part)
+        {
+            int index = Array.IndexOf(TutorialParts, part);
+            Action settle = part == TutorialPart.Settle ? (Action)(() => Submit(GameCommand.Settle)) : null;
+            hud.Tutorial(state, UiText.Get(TutorialKey(part)), UiText.Format("tutorial.progress", index + 1, TutorialParts.Length), settle);
+            board.SkipIntro();
+        }
+
+        private void ShowTutorialInstruction(TutorialPart part, GameState state)
+        {
+            GameCommand? expected = session.TutorialCommand;
+            string phase = expected.HasValue ? session.TutorialStep.ToString() : "done";
+            string message = UiText.Format(TutorialKey(part) + "." + phase, SettleKey);
+            Func<Rect> target = () => hud.TutorialQueueBounds(0, state.limit - 1);
+            bool clickTarget = false;
+
+            if (part == TutorialPart.Score)
+            {
+                if (expected.HasValue)
+                {
+                    Cell light = state.lights[0];
+                    target = () => TutorialBoardBounds(light, light);
+                    clickTarget = true;
+                }
+                else target = () => hud.TutorialScoreBounds;
+            }
+            else if (part == TutorialPart.Repay && expected is GameCommand turn)
+            {
+                Cell landing = GameEngine.Step(state, turn).State.position;
+                target = () => TutorialBoardBounds(state.position, landing);
+            }
+            else if (part == TutorialPart.Tail)
+            {
+                int tail = state.queue.Count - 1;
+                target = () => hud.TutorialQueueBounds(tail, tail);
+            }
+            else if (expected == GameCommand.Settle) target = () => hud.TutorialSettleBounds;
+            else if (part == TutorialPart.Settle && expected.HasValue)
+            {
+                Cell marker = state.corners[0];
+                target = () => TutorialBoardBounds(marker, marker);
+                clickTarget = true;
+            }
+
+            if (expected is GameCommand move && move != GameCommand.Settle)
+            {
+                string key = UiText.Get("tutorial.move." + move.ToString().ToLowerInvariant());
+                hud.SetTutorialGuide(message, target, key, () => Submit(move), clickTarget);
+            }
+            else hud.SetTutorialGuide(message, target);
+        }
+
+        private Rect TutorialBoardBounds(Cell first, Cell last)
+        {
+            Camera view = Camera.main;
+            if (view == null) return Rect.zero;
+            Vector3 a = board.World(first), b = board.World(last);
+            Vector3 halfCell = new Vector3(.5f, .5f, 0f);
+            Vector3 lower = view.WorldToScreenPoint(Vector3.Min(a, b) - halfCell);
+            Vector3 upper = view.WorldToScreenPoint(Vector3.Max(a, b) + halfCell);
+            return Rect.MinMaxRect(lower.x, lower.y, upper.x, upper.y);
+        }
+
+        private IEnumerator EnterTutorial()
+        {
+            yield return FadeTutorial(1f, 0f);
+            tutorialTransition = null;
+        }
+
+        private IEnumerator AdvanceTutorial(TutorialPart part)
+        {
+            float elapsed = 0f;
+            while (elapsed < TutorialResultSeconds)
+            {
+                yield return null;
+                if (session.Mode != SessionMode.Paused) elapsed += Time.unscaledDeltaTime;
+            }
+            yield return FadeTutorial(0f, 1f);
+            tutorialTransition = null;
+            int next = Array.IndexOf(TutorialParts, part) + 1;
+            if (next < TutorialParts.Length) StartTutorial(TutorialParts[next]);
+            else ToMenu();
+        }
+
+        private IEnumerator FadeTutorial(float from, float to)
+        {
+            tutorialFading = true;
+            hud.SetTutorialFade(from);
+            for (float elapsed = 0f; elapsed < TutorialFadeSeconds;)
+            {
+                yield return null;
+                if (session.Mode == SessionMode.Paused) continue;
+                elapsed += Time.unscaledDeltaTime;
+                hud.SetTutorialFade(Mathf.Lerp(from, to, Motion.Ease(Mathf.Clamp01(elapsed / TutorialFadeSeconds))));
+            }
+            hud.SetTutorialFade(to);
+            tutorialFading = false;
+        }
 
         private void NewGameFromMenu()
         {
@@ -275,10 +510,16 @@ namespace SanBuQi.Presentation
             hud.OpenModal(UiText.Get(session.IsReplay ? "replay.paused" : "game.paused"));
             escape = Resume;
             hud.ModalButton(UiText.Get("game.resume"), Resume, true);
+            if (session.ActiveTutorial.HasValue)
+            {
+                hud.ModalButton(UiText.Get("tutorial.retry"), () => StartTutorial(TutorialParts[0]));
+                hud.ModalButton(UiText.Get("menu.main"), ToMenu);
+                return;
+            }
             if (!session.IsReplay) hud.ModalButton(UiText.Get("game.restart"), ConfirmRestart);
             hud.ModalButton(UiText.Get("menu.settings"), () => Settings(PauseMenu));
             hud.ModalButton(UiText.Get("menu.help"), () => Help(PauseMenu));
-            if (session.IsReplay) hud.ModalButton(session.RankingReplay ? UiText.Get("rank.back") : UiText.Get("replay.leave"), ToReplayList);
+            if (session.IsReplay) hud.ModalButton(ReplayReturnLabel, LeaveReplay);
             else hud.ModalButton(UiText.Get("menu.main"), ToMenu);
         }
 
@@ -295,24 +536,48 @@ namespace SanBuQi.Presentation
         {
             endShown = true;
             escape = null;
+            if (session.ActiveTutorial is TutorialPart part)
+            {
+                ShowTutorialInstruction(part, session.Snapshot);
+                tutorialTransition = StartCoroutine(AdvanceTutorial(part));
+                return;
+            }
             GameState state = session.Snapshot;
-            if (session.IsReplay)
-            {
-                hud.OpenModal(UiText.Get("replay.ended"));
-                hud.ResultSummary(state, false);
-                hud.ModalButton(UiText.Get("replay.again"), () => Go(() => session.StartReplay()), true);
-                hud.ModalButton(session.RankingReplay ? UiText.Get("rank.back") : UiText.Get("replay.leave"), ToReplayList);
-            }
-            else
-            {
-                hud.OpenModal(UiText.Get("game.ended"));
-                hud.ResultSummary(state, state.score > bestBefore);
-                foreach (string note in session.RankNotes)
-                    hud.ModalText(note, 36);
-                hud.ModalButton(UiText.Get("game.again"), () => ChooseDifficulty(EndMenu), true);
-                hud.ModalButton(UiText.Get("replay.save"), SaveReplay);
-                hud.ModalButton(UiText.Get("menu.main"), ToMenu);
-            }
+            hud.OpenModal(UiText.Get("game.ended"));
+            hud.ResultSummary(state, state.score > bestBefore);
+            if(!session.WeeklyGame) foreach (string note in session.RankNotes)
+                hud.ModalText(note, 36);
+            if(session.WeeklyGame) {
+                ShowWeeklyResult(hud.ModalLabel("正在确认周榜成绩…",40),state);
+                hud.ModalButton("查看本周榜",()=>{session.ReturnToMenu();session.WeeklyTab=true;session.PreviousWeek=false;navigate("Ranks");},true);
+                hud.ModalButton("再挑战一次",StartWeekly);
+            } else hud.ModalButton(UiText.Get("game.again"), () => ChooseDifficulty(EndMenu), true);
+            hud.ModalButton(UiText.Get("replay.deathReview"), StartDeathReview);
+            hud.ModalButton(UiText.Get("replay.save"), SaveReplay);
+            hud.ModalButton(UiText.Get("menu.main"), ToMenu);
+        }
+
+        private async void ShowWeeklyResult(TMPro.TextMeshProUGUI label,GameState state) {
+            if(session.Weekly==null){label.text="周榜服务未连接";return;}
+            if(session.WeeklyEnd<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()){label.text="本周已封榜 · 长期榜照常结算";return;}
+            try {
+                string difficulty=Rankings.ModeOf(state);
+                session.WeeklyMode=difficulty;
+                await session.Weekly.Flush();
+                var confirmed=await session.Weekly.Request("board",difficulty);
+                if(label==null)return;
+                string place=confirmed.personalRank>0?"第 "+confirmed.personalRank+" 名":"暂未上榜";
+                label.text=session.Weekly.Pending(session.CurrentRunId)?"成绩待上传 · 联网后重试":$"当周最佳 {confirmed.personalScore} 分   ·   {place}";
+            } catch(Exception){if(label!=null)label.text="连接暂不可用 · 稍后进入周榜查看";}
+        }
+
+        private void StartDeathReview()
+        {
+            if (!session.StartDeathReview()) return;
+            Close();
+            replaySpeed = 1;
+            deathReviewPending = true;
+            RebuildHud();
         }
 
         private void SaveReplay()
@@ -349,7 +614,14 @@ namespace SanBuQi.Presentation
 
         private void ToggleReplay()
         {
-            if (!session.IsReplay) return;
+            if (!session.CanOperateReplay || deathReviewPending || hud.ModalOpen) return;
+            if (session.Mode == SessionMode.ReplayFinished)
+            {
+                CancelPlayback();
+                session.RestartCurrentReplay();
+                ShowReplayFrame();
+                return;
+            }
             bool play = !session.ReplayPlaying;
             session.SetReplayPlaying(play);
             if (!play) stepping = false;
@@ -358,7 +630,7 @@ namespace SanBuQi.Presentation
 
         private void StepForward()
         {
-            if (board == null || hud.ModalOpen || session.Mode != SessionMode.Replay) return;
+            if (!session.CanOperateReplay || deathReviewPending || hud.ModalOpen || session.Mode != SessionMode.Replay) return;
             session.SetReplayPlaying(false);
             hud.SetReplayHold(true);
             if (animating) ShowReplayFrame();
@@ -370,12 +642,52 @@ namespace SanBuQi.Presentation
 
         private void StepBack()
         {
-            if (board == null || hud.ModalOpen || session.Mode != SessionMode.Replay) return;
+            if (!session.CanOperateReplay || deathReviewPending || hud.ModalOpen) return;
             session.SetReplayPlaying(false);
             hud.SetReplayHold(true);
             CancelPlayback();
             session.RewindReplay();
             ShowReplayFrame();
+        }
+
+        private void JumpToDamage(bool forward)
+        {
+            if (hud.ModalOpen || deathReviewPending || !session.CanJumpToDamage(forward)) return;
+            CancelPlayback();
+            if (session.JumpToDamage(forward)) ShowReplayFrame();
+        }
+
+        private void UpdateReplay()
+        {
+            session.IndexReplayDamage();
+            if (session.ReplayInvalid && animating) ShowReplayFrame();
+            if (deathReviewPending && !session.IndexingDamage && session.Mode == SessionMode.Replay && !hud.ModalOpen)
+            {
+                deathReviewPending = false;
+                if (session.SeekDeathStep())
+                {
+                    ShowReplayFrame();
+                    StepForward();
+                }
+            }
+            if (session.CanOperateReplay && session.Mode == SessionMode.Replay && session.ReplayPlaying && !animating && !board.Introducing)
+            {
+                StepResult result = session.AdvanceReplay();
+                if (result != null && result.Accepted) playback = StartCoroutine(Animate(result));
+            }
+            RefreshReplayControls();
+        }
+
+        private void RefreshReplayControls()
+        {
+            bool enabled = session.CanOperateReplay && !deathReviewPending;
+            int cursor = session.ReplayCursor;
+            string status = session.IndexingDamage ? UiText.Get("replay.indexingDamage") :
+                session.SelectedDamageStep is int step ? UiText.Format("replay.damageStep", step) :
+                session.Mode == SessionMode.ReplayFinished && !session.ReplayInvalid ? UiText.Get("replay.ended") : "";
+            hud.SetReplayControls(enabled, !session.ReplayPlaying, session.Mode == SessionMode.ReplayFinished,
+                enabled && cursor > 0, enabled && cursor < session.ReplayLength,
+                enabled && session.CanJumpToDamage(false), enabled && session.CanJumpToDamage(true), status);
         }
 
         // 停掉正在演的这一步，并把棋盘画到会话里已经落下的那一格。
@@ -387,6 +699,7 @@ namespace SanBuQi.Presentation
             hud.SetFlash(0f);
             hud.UpdateState(session.Snapshot, bestBefore);
             hud.SetReplayProgress(session.Snapshot.steps, session.ReplayLength);
+            RefreshReplayControls();
         }
 
         private void CancelPlayback()
@@ -417,6 +730,33 @@ namespace SanBuQi.Presentation
                 UiText.Format("help.right", rules.settleCost, rules.bonusEvery, rules.hungerSteps,
                     rules.initialHealth, rules.limitEvery, rules.maximumLimit));
             hud.ModalButton(UiText.Get("menu.back"), leave, true);
+        }
+
+        private void Appearance()
+        {
+            escape = CloseAppearance;
+            hud.OpenAppearance(settings.pieceAppearance, SelectPiece, CloseAppearance);
+        }
+
+        private void CloseAppearance()
+        {
+            hud.CloseAppearance();
+            escape = null;
+            closedAtFrame = Time.frameCount;
+        }
+
+        private bool SelectPiece(PieceAppearance appearance)
+        {
+            PieceAppearance previous = settings.pieceAppearance;
+            if (appearance == previous) return true;
+            settings.pieceAppearance = appearance;
+            if (!TrySave())
+            {
+                settings.pieceAppearance = previous;
+                return false;
+            }
+            hud.SetMenuPiece(appearance);
+            return true;
         }
 
         private void Settings(Action back)

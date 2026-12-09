@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -42,6 +43,7 @@ namespace SanBuQi.Presentation
         private RectTransform rect;
         private Button button;
         private Image focus;
+        private Action focusAction;
 
         public void SetFocusMark(Image mark)
         {
@@ -49,7 +51,13 @@ namespace SanBuQi.Presentation
             focus.enabled = EventSystem.current != null && EventSystem.current.currentSelectedGameObject == gameObject;
         }
 
-        public void OnSelect(BaseEventData eventData) { if (focus != null) focus.enabled = true; }
+        public void SetFocusAction(Action action) => focusAction = action;
+
+        public void OnSelect(BaseEventData eventData)
+        {
+            if (focus != null) focus.enabled = true;
+            focusAction?.Invoke();
+        }
         public void OnDeselect(BaseEventData eventData) { if (focus != null) focus.enabled = false; }
         private float x = .98f;
         private float y = .98f;
