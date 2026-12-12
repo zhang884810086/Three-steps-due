@@ -36,6 +36,8 @@ namespace SanBuQi.Presentation
         private Texture2D boardTexture;
         private int width;
         private int height;
+        private string[] paintedRows;
+        private Cell[] paintedCorners;
 
         private Coroutine intro;
         public bool Introducing { get; private set; }
@@ -217,16 +219,24 @@ namespace SanBuQi.Presentation
             foreach (Cell cell in stale) RemoveLight(cell);
             foreach (Cell cell in state.lights) AddLight(cell, animate);
 
-            foreach (GameObject marker in corners) Destroy(marker);
-            corners.Clear();
-            foreach (Cell cell in state.corners)
+            if (!SameCorners(state.corners))
             {
-                SpriteRenderer marker = Draw("Corner", root, Shapes.Frame, CornerColor, 5);
-                marker.transform.localPosition = World(cell);
-                corners.Add(marker.gameObject);
+                foreach (GameObject marker in corners) Destroy(marker);
+                corners.Clear();
+                foreach (Cell cell in state.corners)
+                {
+                    SpriteRenderer marker = Draw("Corner", root, Shapes.Frame, CornerColor, 5);
+                    marker.transform.localPosition = World(cell);
+                    corners.Add(marker.gameObject);
+                }
+                paintedCorners = state.corners.ToArray();
             }
 
-            if (boardTexture != null) BoardSurface.WriteCells(boardTexture, state.map);
+            if (boardTexture != null && !SameMap(state.map))
+            {
+                BoardSurface.WriteCells(boardTexture, state.map);
+                paintedRows = (string[])state.map.rows.Clone();
+            }
             PlayerPosition = World(state.position);
             settleMark.enabled = GameEngine.CanSettle(state);
             settleMark.transform.localPosition = World(state.position);
@@ -244,6 +254,22 @@ namespace SanBuQi.Presentation
             pushOutline.transform.localPosition = at;
             pushArrow.transform.localRotation = turn;
             pushOutline.transform.localRotation = turn;
+        }
+
+        private bool SameCorners(List<Cell> cells)
+        {
+            if (paintedCorners == null || paintedCorners.Length != cells.Count) return false;
+            for (int i = 0; i < cells.Count; i++)
+                if (paintedCorners[i] != cells[i]) return false;
+            return true;
+        }
+
+        private bool SameMap(MapDefinition map)
+        {
+            if (paintedRows == null || map.rows == null || paintedRows.Length != map.rows.Length) return false;
+            for (int i = 0; i < paintedRows.Length; i++)
+                if (!string.Equals(paintedRows[i], map.rows[i], StringComparison.Ordinal)) return false;
+            return true;
         }
 
         private void UpdateHints(GameState state)
