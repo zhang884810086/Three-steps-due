@@ -5,7 +5,6 @@ using SanBuQi.Application;
 using SanBuQi.Core;
 using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace SanBuQi.Presentation
@@ -1073,13 +1072,5 @@ namespace SanBuQi.Presentation
             y = (y % size + size) % size;
             pixels[y * size + x] = new Color32(bright, bright, (byte)Mathf.Min(255, bright + 18), 255);
         }
-    }
-
-    // 列表行被点到或用键盘选中时，只换右边的棋盘，不开始播放。
-    sealed class ReplayRowSignal : MonoBehaviour, IPointerEnterHandler, ISelectHandler
-    {
-        public Action Focus;
-        public void OnPointerEnter(PointerEventData eventData) => Focus?.Invoke();
-        public void OnSelect(BaseEventData eventData) => Focus?.Invoke();
     }
 }
