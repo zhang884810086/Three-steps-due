@@ -23,7 +23,11 @@ foreach ($platform in @('EditMode', 'PlayMode')) {
         Stop-Process -Id $process.Id -Force
         $process.WaitForExit()
     }
-    if (!(Test-Path -LiteralPath $report)) { throw "$platform 未生成测试报告。请查看 $log" }
+    if (!(Test-Path -LiteralPath $report)) {
+        $reason = "$platform 未生成测试报告，Unity 退出码 $($process.ExitCode)。"
+        if (Test-Path -LiteralPath $log) { throw "$reason 请查看 $log" }
+        throw "$reason 编辑器未创建日志，请检查 Unity 能否正常启动并打开 $projectPath。"
+    }
     # 报告是 UTF-8。Windows PowerShell 5.1 的 Get-Content 默认按系统代码页读，中文路径会读坏。
     $testResults = New-Object System.Xml.XmlDocument
     $testResults.Load($report)

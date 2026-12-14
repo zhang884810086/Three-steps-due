@@ -423,7 +423,9 @@ namespace SanBuQi.Tests
             hardRun.current.secondTurns = hardRun.current.secondTurns == 0 ? 1 : 0;
             Assert.Throws<InvalidDataException>(() => repository.SaveRun(hardRun));
         }
-        [Test] public void LegacyReplayWithV1HashStillPlays()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void LegacyReplayWithV1HashStillPlays(bool missingAges)
         {
             var repository = new FileRepository(directory);
             MapDefinition map = OpenMap("legacy-v1");
@@ -436,6 +438,7 @@ namespace SanBuQi.Tests
             initial.lightAge.Clear();
             var commands = new List<GameCommand> { GameCommand.Left };
             GameState final = GameEngine.StepLegacyReplay(initial, commands[0]).State;
+            if (missingAges) final.lightAge.Clear();
             repository.SaveReplay(new RunRecord {
                 runId = "legacy-v1", initial = initial, current = final, commands = commands,
                 finalHash = StateAudit.FingerprintV1(final)
@@ -451,7 +454,8 @@ namespace SanBuQi.Tests
             }
             Assert.AreEqual(SessionMode.ReplayFinished, session.Mode);
             Assert.IsFalse(session.ReplayInvalid);
-            Assert.AreEqual(StateAudit.Fingerprint(final), StateAudit.Fingerprint(session.Snapshot));
+            Assert.AreEqual(StateAudit.FingerprintV1(final), StateAudit.FingerprintV1(session.Snapshot));
+            if (!missingAges) Assert.AreEqual(StateAudit.Fingerprint(final), StateAudit.Fingerprint(session.Snapshot));
         }
         [Test] public void HardDualRowAppearsAfterSixFullTurns()
         {
@@ -663,6 +667,63 @@ namespace SanBuQi.Tests
             Assert.IsTrue(shown[1].CanWatch);
             Assert.AreEqual("other", shown[0].AccountId);
         }
+        [Test] public void PublicBoardRetainsTieOrderAndLimitsLocalInsertions()
+        {
+            var published = new List<RankRow>();
+            for (int i = 1; i <= 100; i++)
+                published.Add(new RankRow { AccountId = "p" + i, Rank = i, Score = 12, Steps = 50 });
+            var local = new RankRow { RunId = "local", Score = 12, Steps = 50, CanWatch = true };
+            List<RankRow> shown = Rankings.Show(published, new[] { local }, "me", Rankings.Score);
+            Assert.AreEqual(100, shown.Count);
+            for (int i = 0; i < shown.Count; i++) Assert.AreEqual(published[i].AccountId, shown[i].AccountId);
+            local.Steps = 49;
+            shown = Rankings.Show(published, new[] { local }, "me", Rankings.Score);
+            Assert.AreEqual(100, shown.Count);
+            Assert.IsTrue(shown[0].Self && shown[0].CanWatch);
+            Assert.AreEqual("p99", shown[99].AccountId);
+            Assert.AreEqual("p100", published[99].AccountId);
+        }
+
+        [Test] public void WeeklySummaryDistinguishesParticipationRewardAndTieBreak()
+        {
+            var board = new WeeklyBoard();
+            StringAssert.Contains("没有成绩", board.Summary(false));
+            board.participated = true;
+            StringAssert.Contains("暂未进入前 100", board.Summary(false));
+            board.rows = new[] {
+                new RankRow { Rank = 3, Score = 47, Steps = 193 },
+                new RankRow { Rank = 4, Score = 41, Steps = 165, Self = true }
+            };
+            StringAssert.Contains("相差 6 分", board.Summary(false));
+            StringAssert.Contains("10 棋印", board.Summary(false));
+            board.rows[1].Score = 47;
+            board.rows[1].Steps = 195;
+            StringAssert.Contains("少于 193 步", board.Summary(false));
+            board.awards = new[] {
+                new WeeklyAward { mode = "hard", rank = 4, amount = 10 },
+                new WeeklyAward { mode = "extreme", rank = 2, amount = 15 }
+            };
+            StringAssert.Contains("合计 25 棋印", board.Summary(true));
+            board.awards[1].amount = 0;
+            StringAssert.Contains("待到账", board.Summary(true));
+            StringAssert.Contains("合计 10 棋印", board.Summary(true));
+        }
+
+        [Test] public void ExpiredWeeklyStartDoesNotReplaceAnUnfinishedGame()
+        {
+            var repository = new FileRepository(directory);
+            var hard = OpenMap("weekly");
+            hard.difficulty = "hard";
+            var rules = new Rules();
+            var session = new GameSession(new MapCatalog(new[] { hard }, rules), rules, repository, 1);
+            session.StartNewGameForDifficulty("hard");
+            string id = session.CurrentRunId;
+            var start = new WeeklyBoard { map = hard.id, run = "expired", seed = "2", ends = 1 };
+            Assert.Throws<InvalidOperationException>(() => session.StartWeekly(start, "extreme"));
+            Assert.AreEqual(id, repository.LoadRun().runId);
+            Assert.AreEqual(id, session.CurrentRunId);
+        }
+
         [Test] public void AchievementsFollowTheRunAndKeepModesApart()
         {
             var state = new GameState {
@@ -1031,9 +1092,94 @@ namespace SanBuQi.Tests
             Assert.Throws<ArgumentException>(() => StateAudit.Validate(state));
         }
 
+        [Test] public void BackgroundSaveIsIsolatedAndFinishesBeforePauseOrRestart()
+        {
+            var repository = new FileRepository(directory);
+            GameSession session = Session(repository);
+            session.StartNewGame();
+            StepResult step = session.Submit(GameCommand.Right, saveDuringPresentation: true);
+            step.State.score = 99;
+            Assert.IsFalse(session.CanAcceptInput);
+            session.Pause();
+            Assert.AreEqual(StateAudit.Fingerprint(session.Snapshot), repository.LoadRun().finalHash);
+            Assert.AreEqual(1, repository.LoadRun().commands.Count);
+            session.Resume();
+            session.CompletePresentation();
+            session.Submit(GameCommand.Up, saveDuringPresentation: true);
+            session.StartNewGame();
+            Assert.AreEqual(0, repository.LoadRun().current.steps);
+            Assert.AreEqual(session.CurrentRunId, repository.LoadRun().runId);
+        }
+
+        [Test] public void BackgroundSaveFailurePreservesPreviousFileAndNextStepRecovers()
+        {
+            var repository = new FileRepository(directory);
+            GameSession session = Session(repository);
+            session.StartNewGame();
+            using (File.Open(Path.Combine(directory, "run.json.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                session.Submit(GameCommand.Right, saveDuringPresentation: true);
+                session.CompletePresentation();
+                Assert.IsNotEmpty(session.Notice);
+                Assert.AreEqual(0, repository.LoadRun().current.steps);
+            }
+            session.Submit(GameCommand.Up, saveDuringPresentation: true);
+            session.CompletePresentation();
+            Assert.IsEmpty(session.Notice);
+            Assert.AreEqual(2, repository.LoadRun().commands.Count);
+            Assert.AreEqual(StateAudit.Fingerprint(session.Snapshot), repository.LoadRun().finalHash);
+        }
+
+        [Test] public void RankedRunReadsBoardOnlyAtWindowAndDeath()
+        {
+            var repository = new TrackingRepository(directory);
+            MapDefinition map = OpenMap("hard-test");
+            map.difficulty = "hard";
+            // 用高生命值走到第 1000 步，完整生成可重放的历史，避免为准备数据写盘 999 次。
+            Rules rules = GameRules.Hard.ToRules();
+            rules.initialHealth = Rankings.Window - 8;
+            rules.hungerSteps = Rankings.Window * 2;
+            var session = new GameSession(new MapCatalog(new[] { map }, rules), rules, repository, 9);
+            session.StartDeveloperGame(map, 9);
+            session.Submit(GameCommand.Up);
+            session.CompletePresentation();
+            Assert.AreEqual(0, repository.BoardReads);
+
+            RunRecord record = repository.LoadRun();
+            record.weeklyToken = "weekly-run";
+            while (record.current.steps < Rankings.Window - 1)
+            {
+                record.current = GameEngine.Step(record.current, GameCommand.Up).State;
+                record.commands.Add(GameCommand.Up);
+            }
+            record.finalHash = StateAudit.Fingerprint(record.current);
+            repository.SaveRun(record);
+            session.ContinueGame();
+            session.Submit(GameCommand.Up, saveDuringPresentation: true);
+            session.CompletePresentation();
+            Assert.AreEqual(1, repository.BoardReads);
+            session.ReturnToMenu();
+            Assert.AreEqual(1, repository.BoardReads);
+            session.ContinueGame();
+            while (!session.Snapshot.dead)
+            {
+                session.Submit(GameCommand.Up, saveDuringPresentation: true);
+                session.CompletePresentation();
+            }
+            Assert.AreEqual(2, repository.BoardReads);
+            LeaderboardFile board = repository.LoadLeaderboard();
+            Assert.AreEqual(3, board.entries.Count);
+            Assert.AreEqual(Rankings.Window, board.entries.Find(e => e.board == Rankings.WindowBoard).replay.current.steps);
+            Assert.IsTrue(board.entries.Find(e => e.board == Rankings.Score).replay.current.dead);
+            session.WatchWeekly("weekly-run", map.id, "hard");
+            Assert.Greater(session.ReplayLength, Rankings.Window);
+            while (session.IndexingDamage) session.IndexReplayDamage();
+            Assert.IsFalse(session.ReplayInvalid);
+        }
+
         [Test] public void FinishedScoreRecoversAfterPartialSaveFailureExactlyOnce()
         {
-            var repository = new FailingProfileRepository(directory);
+            var repository = new TrackingRepository(directory) { FailNextProfileSave = true };
             GameSession session = Session(repository); session.StartNewGame();
             while (!session.Snapshot.dead) { session.Submit(GameCommand.Up); session.CompletePresentation(); }
             Assert.AreEqual(0, repository.LoadProfile().scores.Count);
@@ -1042,11 +1188,12 @@ namespace SanBuQi.Tests
             Session(repository); Assert.AreEqual(1, repository.LoadProfile().scores.Count);
         }
 
-        private sealed class FailingProfileRepository : IGameRepository
+        private sealed class TrackingRepository : IGameRepository
         {
             private readonly FileRepository inner;
-            private bool fail = true;
-            public FailingProfileRepository(string path) { inner = new FileRepository(path); }
+            public bool FailNextProfileSave;
+            public int BoardReads { get; private set; }
+            public TrackingRepository(string path) { inner = new FileRepository(path); }
             public bool HasRun => inner.HasRun;
             public bool HasReplay => inner.HasReplay;
             public string Notice => inner.Notice;
@@ -1056,14 +1203,14 @@ namespace SanBuQi.Tests
             public void DeleteReplay(int index) => inner.DeleteReplay(index);
             public RunRecord LoadReplay() => inner.LoadReplay();
             public System.Collections.Generic.IReadOnlyList<RunRecord> LoadReplays() => inner.LoadReplays();
-            public LeaderboardFile LoadLeaderboard() => inner.LoadLeaderboard();
+            public LeaderboardFile LoadLeaderboard() { BoardReads++; return inner.LoadLeaderboard(); }
             public void SaveLeaderboard(LeaderboardFile file) => inner.SaveLeaderboard(file);
             public PublicBoardFile LoadPublicBoards() => inner.LoadPublicBoards();
             public void SavePublicBoards(PublicBoardFile file) => inner.SavePublicBoards(file);
             public PlayerProfile LoadProfile() => inner.LoadProfile();
             public void SaveProfile(PlayerProfile profile)
             {
-                if (fail) { fail = false; throw new IOException("Injected profile write failure"); }
+                if (FailNextProfileSave) { FailNextProfileSave = false; throw new IOException("Injected profile write failure"); }
                 inner.SaveProfile(profile);
             }
         }

@@ -19,6 +19,45 @@ namespace SanBuQi.Tests
     public sealed class PresentationTests
     {
         [UnityTest]
+        public IEnumerator ReplayListFollowsBothPlayAndDeleteFocus()
+        {
+            var events = new GameObject("ReplayEvents", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            var hud = new GameObject("ReplayHUD").AddComponent<GameHud>();
+            try
+            {
+                hud.Initialize();
+                var picks = new ReplayPick[12];
+                for (int i = 0; i < picks.Length; i++)
+                    picks[i] = new ReplayPick { Index = i + 10, MapName = "棋盘" + i, Steps = i + 1 };
+                int played = -1, deleted = -1;
+                hud.ReplayLibrary(picks, i => played = i, i => deleted = i, () => { });
+                yield return null;
+                var scroll = hud.GetComponentInChildren<ScrollRect>();
+                var buttons = scroll.content.GetComponentsInChildren<Button>();
+                Assert.AreEqual(picks.Length * 2, buttons.Length);
+                var last = buttons[buttons.Length - 1];
+                last.Select();
+                yield return null;
+                Assert.AreEqual(scroll.content.rect.height - scroll.viewport.rect.height,
+                    scroll.content.anchoredPosition.y, 1f);
+                last.onClick.Invoke();
+                Assert.AreEqual(21, deleted);
+                Assert.AreEqual(-1, played);
+                buttons[0].Select();
+                yield return null;
+                Assert.AreEqual(0, scroll.content.anchoredPosition.y, 1f);
+                buttons[0].onClick.Invoke();
+                Assert.AreEqual(10, played);
+            }
+            finally
+            {
+                Object.Destroy(hud.gameObject);
+                Object.Destroy(events);
+            }
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator WeeklyResultsShowBothAwardsAndOpenTheSelectedRow()
         {
             var events = new GameObject("RankUI", typeof(EventSystem), typeof(InputSystemUIInputModule));
@@ -39,6 +78,49 @@ namespace SanBuQi.Tests
                 Assert.AreSame(row.gameObject,EventSystem.current.currentSelectedGameObject);
             } finally {
                 Object.Destroy(hud.gameObject);Object.Destroy(events);
+            }
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator RankedReplayFocusReturnsToTheCorrectRowInAFullBoard()
+        {
+            var events = new GameObject("RankUI", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            var hud = new GameObject("RankHUD").AddComponent<GameHud>();
+            try
+            {
+                hud.Initialize();
+                var rows = new RankRow[100];
+                for (int i = 0; i < rows.Length; i++)
+                    rows[i] = new RankRow { Rank = i + 1, CanWatch = true, RunId = "r" + i, Name = new string('棋', 48) };
+                string watched = null;
+                hud.Ranks("hard", "map", "score", "", new RankMap[0], rows,
+                    run => watched = run, (mode, map, board) => {}, () => {});
+                hud.RestoreRankPosition("回放 100", 1);
+                yield return null;
+                var selected = EventSystem.current.currentSelectedGameObject.GetComponent<Button>();
+                Assert.AreEqual("回放 100", selected.name);
+                Assert.AreEqual("成绩 100", selected.navigation.selectOnLeft.name);
+                Assert.Less(hud.RankPosition().Item2, .05f);
+                selected.onClick.Invoke();
+                Assert.AreEqual("r99", watched);
+
+                // 从底部往上恢复焦点。成绩按钮和较矮的回放按钮都要露出完整一行。
+                var list = hud.GetComponentInChildren<ScrollRect>();
+                foreach (string key in new[] { "成绩 50", "回放 50" })
+                {
+                    hud.RestoreRankPosition(key, 0);
+                    yield return null;
+                    Assert.AreEqual(key, EventSystem.current.currentSelectedGameObject.name);
+                    Assert.AreEqual(49 * 72f, list.content.anchoredPosition.y, 1f);
+                }
+                hud.RestoreRankPosition("成绩 1", 0);
+                Assert.AreEqual(1f, hud.RankPosition().Item2, .001f);
+            }
+            finally
+            {
+                Object.Destroy(events);
+                Object.Destroy(hud.gameObject);
             }
             yield return null;
         }

@@ -55,8 +55,9 @@ namespace SanBuQi.Presentation
             if (SceneManager.GetActiveScene().name == "Ranks")
             {
                 if(session.WeeklyTab) { BuildWeekly(); return; }
+                var maps = session.RankedMaps();
                 session.NoteRankStatus();
-                hud.Ranks(session.RankMode, session.RankMapId, session.RankBoard, session.RankStatus, session.RankedMaps(), session.RankRows(),
+                hud.Ranks(session.RankMode, session.RankMapId, session.RankBoard, session.RankStatus, maps, session.RankRows(),
                     runId => Go(() => session.StartLeaderboardReplay(runId)),
                     (mode, map, board) => { session.RankMode = mode; session.RankMapId = map; session.RankBoard = board; RebuildHud(); },
                     ToMenu, SetPeriod);
@@ -125,7 +126,12 @@ namespace SanBuQi.Presentation
                     hud.RankKeyboard();
                     if(session.WeeklyTab) ReadWeekly(); else if(!hud.ModalOpen) RefreshRanksView();
                     if(input.PausePressed && hud.ModalOpen && escape==null){hud.CloseModal();return;}
-                    if(input.PausePressed && !hud.ModalOpen){ToMenu();return;}
+                    if (input.PausePressed && !hud.ModalOpen)
+                    {
+                        if (session.WeeklyTab && session.PreviousWeek) ToggleHistory();
+                        else ToMenu();
+                        return;
+                    }
                 }
                 if ((hud.ModalOpen || hud.AppearanceOpen) && input.PausePressed) escape?.Invoke();
                 if (session.Notice != lastNotice) { lastNotice = session.Notice; hud.SetNotice(lastNotice); }
@@ -161,7 +167,7 @@ namespace SanBuQi.Presentation
         {
             if (board == null || hud.ModalOpen || animating || tutorialFading || !session.CanAcceptInput) return;
             board.SkipIntro();
-            StepResult result = session.Submit(command);
+            StepResult result = session.Submit(command, saveDuringPresentation: true);
             bool tutorial = session.ActiveTutorial.HasValue;
             if (result == null)
             {
@@ -227,6 +233,7 @@ namespace SanBuQi.Presentation
             if (session.IsReplay) hud.SetReplayProgress(result.State.steps, session.ReplayLength);
             if (session.ActiveTutorial is TutorialPart part && session.TutorialCommand.HasValue)
                 ShowTutorialInstruction(part, result.State);
+            while (session.SavingStep) yield return null;
             session.CompletePresentation();
             stepping = false;
             animating = false;
@@ -237,7 +244,7 @@ namespace SanBuQi.Presentation
         private bool ReplayHeld() => session.IsReplay && !session.ReplayPlaying && !stepping;
 
         private void RememberRank() {
-            if(hud!=null && SceneManager.GetActiveScene().name=="Ranks" && !hud.ModalOpen)
+            if(hud!=null && SceneManager.GetActiveScene().name=="Ranks")
                 (session.RankFocus,session.RankScroll)=hud.RankPosition();
         }
         private void Go(Action begin)
@@ -258,9 +265,14 @@ namespace SanBuQi.Presentation
         }
 
 
-        private void RebuildHud()
+        private void RebuildHud(bool remember = true)
         {
-            if (hud != null) { RememberRank(); Destroy(hud.gameObject); }
+            if (hud != null)
+            {
+                if (remember) RememberRank();
+                hud.gameObject.SetActive(false);
+                Destroy(hud.gameObject);
+            }
             BuildHud();
         }
         private void Close() { hud.CloseModal(); escape = null; closedAtFrame = Time.frameCount; }

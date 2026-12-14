@@ -24,7 +24,7 @@ namespace SanBuQi.Presentation
         private void ChooseDifficulty(Action back)
         {
             Action leave = back ?? Close;
-            hud.OpenModal(UiText.Get("menu.difficulty"));
+            hud.OpenModal(UiText.Get("menu.difficulty"), true);
             escape = leave;
             hud.DifficultyOption(UiText.Get("menu.easy"), UiText.Get("menu.easyBody"), () => Go(session.StartNewGame), true);
             hud.DifficultyOption(UiText.Get("menu.hard"), UiText.Get("menu.hardBody"),
@@ -86,8 +86,8 @@ namespace SanBuQi.Presentation
                 hud.ModalText(note, 36);
             if(session.WeeklyGame) {
                 ShowWeeklyResult(hud.ModalLabel("正在确认周榜成绩…",40),state);
-                hud.ModalButton("查看本周榜",()=>{session.ReturnToMenu();session.WeeklyTab=true;session.PreviousWeek=false;navigate("Ranks");},true);
-                hud.ModalButton("再挑战一次",StartWeekly);
+                hud.ModalButton("查看本周榜", ViewWeeklyResult, true);
+                if (session.Weekly != null) hud.ModalButton("再挑战一次", StartWeekly);
             } else hud.ModalButton(UiText.Get("game.again"), () => ChooseDifficulty(EndMenu), true);
             hud.ModalButton(UiText.Get("replay.deathReview"), StartDeathReview);
             hud.ModalButton(UiText.Get("replay.save"), SaveReplay);
@@ -110,7 +110,16 @@ namespace SanBuQi.Presentation
         private void Appearance()
         {
             escape = CloseAppearance;
-            hud.OpenAppearance(settings.pieceAppearance, SelectPiece, CloseAppearance);
+            // 两个难度返回同一账号余额，只展示最近一次确认的账本。
+            WeeklyBoard latest = null;
+            if (session.Weekly != null)
+                foreach (string mode in new[] { "hard", "extreme" })
+                    foreach (bool previous in new[] { false, true })
+                    {
+                        var cached = session.Weekly.Cached(mode, previous);
+                        if (cached != null && (latest == null || cached.fetched > latest.fetched)) latest = cached;
+                    }
+            hud.OpenAppearance(settings.pieceAppearance, SelectPiece, CloseAppearance, latest);
         }
 
         private void CloseAppearance()
@@ -158,7 +167,7 @@ namespace SanBuQi.Presentation
             });
             hud.ModalText(UiText.Get("settings.keys"), 30);
             string[] names = UiText.Get("settings.keyNames").Split(',');
-            for (int i = 0; i < names.Length; i++) names[i] += "  " + input.BindingName(i);
+            for (int i = 0; i < names.Length; i++) names[i] += "\n" + input.BindingName(i);
             hud.ModalChoices(names, index => {
                 hud.SetNotice(UiText.Get("settings.rebind"));
                 hud.SetBindingCapture(true);

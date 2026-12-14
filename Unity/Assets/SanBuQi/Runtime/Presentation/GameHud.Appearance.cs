@@ -22,7 +22,7 @@ namespace SanBuQi.Presentation
 
         public bool AppearanceOpen => appearancePage != null;
 
-        public void OpenAppearance(PieceAppearance equipped, Func<PieceAppearance, bool> equip, Action back)
+        public void OpenAppearance(PieceAppearance equipped, Func<PieceAppearance, bool> equip, Action back, WeeklyBoard weekly = null)
         {
             if (AppearanceOpen) return;
             appearanceReturnFocus = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
@@ -30,8 +30,14 @@ namespace SanBuQi.Presentation
             appearancePage = new GameObject("Appearance", typeof(RectTransform)).GetComponent<RectTransform>();
             Place(appearancePage, canvasRoot, Vector2.one * .5f, 0, 0, 1440, 900);
 
-            Label(appearancePage, TopLeft, 84, 70, 600, 68, UiText.Get("menu.appearance"), Display,
+            Art(appearancePage, TopLeft, 84, 88, 44, 44, MoonArt.Symbol(Glyph.Gem), Gold);
+            Label(appearancePage, TopLeft, 148, 70, 500, 68, UiText.Get("menu.appearance"), Display,
                 Ink, TextAlignmentOptions.Left).fontStyle = FontStyles.Bold;
+            if (weekly != null)
+            {
+                Label(appearancePage, TopRight, -84, 44, 840, 38, $"周榜棋印  {weekly.balance}", Title, Amber, TextAlignmentOptions.Right);
+                Label(appearancePage, TopRight, -84, 90, 860, 62, weekly.Summary(true), Caption, Dim, TextAlignmentOptions.Right);
+            }
             Divider(appearancePage, 84, 160, 1272);
 
             RectTransform showcase = Panel(appearancePage, TopLeft, 458, 196, 898, 508);
@@ -43,17 +49,23 @@ namespace SanBuQi.Presentation
             Image display = Icon(showcase, TopLeft, 32, 144, 438, 325, VerticalShade(), Color.Lerp(Night, Surface, .35f));
             display.raycastTarget = false;
             Vector2 middle = Vector2.one * .5f;
-            AppearanceIcon(display.rectTransform, middle, 0, -91, 245, 58, Shapes.Glow, new Color(0, 0, 0, .55f));
-            Image largeGlow = AppearanceIcon(display.rectTransform, middle, 0, 0, 346, 300, Shapes.Glow, new Color(.55f, .91f, .81f, .50f));
-            Image hero = AppearanceIcon(display.rectTransform, middle, 0, 0, 221, 221, Shapes.Disc, Ink);
+            AppearanceIcon(display.rectTransform, middle, 0, -110, 245, 58, Shapes.Glow, new Color(0, 0, 0, .55f));
+            Image largeGlow = AppearanceIcon(display.rectTransform, middle, 0, 0, 440, 396, Shapes.Glow, new Color(.55f, .91f, .81f, .50f));
+            var orbit = Art(display.rectTransform, middle, 0, 0, 324, 324, MoonArt.Picture("Orbit.png"), Color.white);
+            Image hero = AppearanceIcon(display.rectTransform, middle, 0, 0, 208, 208, Shapes.Disc, Ink);
 
             Label(showcase, TopLeft, 530, 143, 330, 32, UiText.Get("appearance.board"), Body, Ink, TextAlignmentOptions.Left);
             Image darkPiece = BuildAppearanceBoard(showcase, 202, MapLook.For("map-04"));
             Image lightPiece = BuildAppearanceBoard(showcase, 351, MapLook.For("hard-segmented"));
             Image[] previews = { hero, darkPiece, lightPiece };
+            StartCoroutine(TurnOrbit(orbit));
 
             Button backButton = AddButton(appearancePage, TopLeft, 84, 751, 258, 58, UiText.Get("menu.main"), back, false);
-            DressMenuButton(backButton, 258, 58, false, Accent);
+            var veil = Box(appearancePage, Center, 0, 0, 0, 0, new Color(.018f, .045f, .085f, .82f), false);
+            Stretch(veil.rectTransform);
+            veil.rectTransform.sizeDelta = new Vector2(4800, 3000);
+            veil.transform.SetAsFirstSibling();
+            veil.raycastTarget = false;
             Label(appearancePage, TopLeft, 84, 827, 650, 29, UiText.Get("menu.controls"), Caption, Dim, TextAlignmentOptions.Left);
 
             int preview = Array.FindIndex(AppearanceOptions, item => item.Appearance == equipped);
@@ -96,7 +108,7 @@ namespace SanBuQi.Presentation
                 tile.raycastTarget = false;
                 var look = PieceLooks.Resolve(option.Appearance);
                 AppearanceIcon(tile.rectTransform, middle, 0, option.Appearance == PieceAppearance.Chalcedony ? 2 : 0,
-                    52, 52, look.Sprite, look.Tint);
+                    60, 60, look.Sprite, look.Tint);
                 states[index] = Label(buttonRect, TopLeft, 105, 65, 164, 25, "", Caption, Accent, TextAlignmentOptions.Left);
                 markers[index] = Box(buttonRect, TopRight, -10, 21, 4, 68, Accent, false);
                 markers[index].raycastTarget = false;
@@ -114,7 +126,15 @@ namespace SanBuQi.Presentation
                     sample.color = look.Tint;
                 }
                 hero.rectTransform.anchoredPosition = new Vector2(0, option.Appearance == PieceAppearance.Chalcedony ? 8 : 0);
-                largeGlow.gameObject.SetActive(!look.Textured);
+                largeGlow.color = option.Appearance switch
+                {
+                    PieceAppearance.Jade => new Color(.53f,.95f,.57f,.75f),
+                    PieceAppearance.Amethyst => new Color(.87f,.48f,1,.85f),
+                    PieceAppearance.Chalcedony => new Color(1,.81f,.57f,.76f),
+                    _ => new Color(.41f,1,.81f,.74f)
+                };
+                name.color = Color.Lerp(Ink, largeGlow.color, .40f);
+                name.alpha = 1;
 
                 bool usingPreview = equipped == option.Appearance;
                 applyText.text = UiText.Get(usingPreview ? "appearance.selected" : "appearance.apply");
@@ -127,7 +147,9 @@ namespace SanBuQi.Presentation
                     Tint(choices[i], color);
                     choices[i].targetGraphic.CrossFadeColor(color, 0f, true, true);
                     markers[i].gameObject.SetActive(active);
-                    states[i].text = AppearanceOptions[i].Appearance == equipped ? UiText.Get("appearance.selected") : "";
+                    states[i].text = AppearanceOptions[i].Appearance == equipped ? UiText.Get("appearance.selected") : active ? "预览中" : "";
+                    var choiceText = choices[i].GetComponentInChildren<TextMeshProUGUI>();
+                    choiceText.rectTransform.anchoredPosition = new Vector2(104, string.IsNullOrEmpty(states[i].text) ? -34 : -19);
                     choices[i].navigation = new Navigation {
                         mode = Navigation.Mode.Explicit,
                         selectOnUp = i > 0 ? choices[i - 1] : null,
@@ -145,6 +167,15 @@ namespace SanBuQi.Presentation
             SetNavigation(true);
             choices[preview].Select();
             noticePlate.transform.SetAsLastSibling();
+        }
+
+        private System.Collections.IEnumerator TurnOrbit(Image ornament)
+        {
+            while (ornament != null && ornament.gameObject.activeInHierarchy)
+            {
+                ornament.rectTransform.localRotation = Quaternion.Euler(0, 0, Time.unscaledTime * 3);
+                yield return null;
+            }
         }
 
         public void CloseAppearance()
@@ -178,7 +209,7 @@ namespace SanBuQi.Presentation
             }
             AppearanceIcon(board, TopLeft, x + 5 * stride + 12, y + stride + 12, 10, 10, Shapes.Disc, LightTint);
             AppearanceIcon(board, TopLeft, x + 3 * stride + 5, y + stride * 2 + 5, 24, 24, Shapes.Frame, Accent);
-            return AppearanceIcon(board, TopLeft, x + 2 * stride + 7, y + stride + 7, 20, 20, Shapes.Disc, Ink);
+            return AppearanceIcon(board, TopLeft, x + 2 * stride + 4, y + stride + 4, 26, 26, Shapes.Disc, Ink);
         }
 
         private Image AppearanceIcon(RectTransform parent, Vector2 anchor, float x, float y, float width, float height, Sprite sprite, Color tint)

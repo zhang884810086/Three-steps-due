@@ -32,6 +32,8 @@ public void StartWeekly(WeeklyBoard data, string mode)
 
 ```csharp
 public StepResult Submit(GameCommand command)
+public StepResult Submit(GameCommand command, bool saveDuringPresentation)
+public bool SavingStep { get; }
 public bool SaveReplay()
 public void DeleteReplay(int index)
 public List<ReplayPick> ListReplays()
@@ -45,7 +47,7 @@ public void ReturnToResult()
 public void RestartCurrentReplay()
 ```
 
-`Submit` 只在对局中且没有表现锁时结算。接受后把命令记入 `RunRecord`，更新 `finalHash`，并立刻保存对局。回放播放期间不写对局进度和成绩。
+`Submit` 只在对局中且没有表现锁时结算。接受后把命令记入 `RunRecord`，更新 `finalHash`。单参数调用同步保存。游戏界面传入 `saveDuringPresentation: true`，普通走步在后台写入独立快照。动画结束后若 `SavingStep` 仍为真，界面逐帧等待。调用 `CompletePresentation` 确认写入结果后才放开输入。失败通过 `Notice` 提示，下一步仍保存完整进度。暂停、返回菜单、切换对局和销毁表现层时会等本次写入结束。第 1000 步和死亡步同步保存，只有需要结算的排位局才在保存时读榜。回放播放期间不写对局进度和成绩。
 
 `SaveReplay` 把当前对局插到回放库最前。库最多 30 条，并另写一份最新的 `replay.json`。正在看回放时返回 false。
 

@@ -5,17 +5,17 @@
   "description": "暖色界面，靠近棋盘的木色和铜色",
 
   "colors": {
-    "primary": "#E2B15A",
+    "primary": "#FABF66",
     "secondary": "#6A4A32",
     "accent": "#F0994A",
     "danger": "#E15A4C",
     "success": "#8FBF78",
     "warning": "#E2B15A",
     "info": "#D7A15A",
-    "surface": "#2C241C",
-    "background": "#140E0B",
+    "surface": "#3D2F25",
+    "background": "#150F0E",
     "text_primary": "#F6F0E6",
-    "text_secondary": "#B3A292",
+    "text_secondary": "#CBBEB0",
     "text_hint": "#7A6A5C",
     "border": "#4A3C30"
   },

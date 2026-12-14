@@ -3,6 +3,7 @@ using System.IO;
 using Newtonsoft.Json;
 using TMPro;
 using UnityEditor;
+using UnityEditor.U2D.Sprites;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -37,22 +38,24 @@ namespace SanBuQi.Editor
         private static void SliceAtlases()
         {
             FileMap map = JsonConvert.DeserializeObject<FileMap>(File.ReadAllText(MapPath));
-            var grouped = new Dictionary<string, List<SpriteMetaData>>();
+            var factories = new SpriteDataProviderFactories();
+            factories.Init();
+            var grouped = new Dictionary<string, List<SpriteRect>>();
             foreach (var group in map.sprites)
                 foreach (var item in group.Value)
                 {
                     string atlas = item.Value.atlas;
-                    if (!grouped.ContainsKey(atlas)) grouped[atlas] = new List<SpriteMetaData>();
+                    if (!grouped.ContainsKey(atlas)) grouped[atlas] = new List<SpriteRect>();
                     string assetPath = SpriteFolder + atlas;
                     Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
                     if (texture == null) throw new FileNotFoundException("找不到界面图集 " + assetPath);
                     int[] rect = item.Value.rect;
                     int unityY = texture.height - rect[1] - rect[3];
-                    var meta = new SpriteMetaData
+                    var meta = new SpriteRect
                     {
                         name = group.Key + "_" + item.Key,
                         rect = new Rect(rect[0], unityY, rect[2], rect[3]),
-                        alignment = (int)SpriteAlignment.Center,
+                        alignment = SpriteAlignment.Center,
                         pivot = Vector2.one * .5f,
                         border = Border(group.Key, item.Key)
                     };
@@ -76,7 +79,20 @@ namespace SanBuQi.Editor
                 settings.readable = true;
                 settings.alphaIsTransparency = true;
                 importer.SetTextureSettings(settings);
-                importer.spritesheet = pair.Value.ToArray();
+                var provider = factories.GetSpriteEditorDataProviderFromObject(importer);
+                provider.InitSpriteEditorDataProvider();
+                // 同名切片沿用原 ID，重新生成图集时保留预制体上的引用。
+                var ids = new Dictionary<string, GUID>();
+                foreach (SpriteRect old in provider.GetSpriteRects()) ids[old.name] = old.spriteID;
+                var names = new List<SpriteNameFileIdPair>();
+                foreach (SpriteRect sprite in pair.Value)
+                {
+                    sprite.spriteID = ids.TryGetValue(sprite.name, out GUID id) ? id : GUID.Generate();
+                    names.Add(new SpriteNameFileIdPair(sprite.name, sprite.spriteID));
+                }
+                provider.SetSpriteRects(pair.Value.ToArray());
+                provider.GetDataProvider<ISpriteNameFileIdDataProvider>().SetNameFileIdPairs(names);
+                provider.Apply();
                 importer.SaveAndReimport();
             }
         }

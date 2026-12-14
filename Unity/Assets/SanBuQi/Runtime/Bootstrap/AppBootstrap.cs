@@ -36,6 +36,13 @@ namespace SanBuQi.Bootstrap
                 PlatformConfig config = File.Exists(configFile) ? ContentLoader.Read<PlatformConfig>(configFile) : new PlatformConfig();
                 platform = config.steam ? (IPlatformServices)new SteamPlatform(config.appId) : new LocalPlatform();
                 string data = UnityEngine.Application.persistentDataPath;
+                // 本机排行榜试玩使用独立的进度与设置，避免覆盖正常游玩的未完成对局。
+#if SBQ_RANK_PREVIEW
+                data = Path.GetFullPath(Path.Combine(UnityEngine.Application.dataPath, "..", "PreviewData"));
+#else
+                if (!config.steam && Environment.GetEnvironmentVariable("SBQ_WEEKLY_PREVIEW") == "1")
+                    data = Path.Combine(data, "WeeklyPreview");
+#endif
                 var repository = new FileRepository(Path.Combine(data, "Accounts", platform.AccountId));
                 settingsStore = new SettingsRepository(Path.Combine(data, "Device"));
                 try { settings = settingsStore.Load(); }
@@ -44,6 +51,10 @@ namespace SanBuQi.Bootstrap
                 byte[] seedBytes = new byte[8];
                 using (var random = System.Security.Cryptography.RandomNumberGenerator.Create()) random.GetBytes(seedBytes);
                 session = new GameSession(catalog, rules, repository, BitConverter.ToUInt64(seedBytes, 0), platform);
+#if SBQ_RANK_PREVIEW
+                session.Weekly = WeeklyServer.Preview(catalog, Path.Combine(data, "Weekly"));
+                _ = session.Weekly.Flush();
+#else
                 string endpoint=Environment.GetEnvironmentVariable("SBQ_WEEKLY_URL") ?? config.weeklyUrl;
                 if(!string.IsNullOrWhiteSpace(endpoint)) {
                     string folder=Path.Combine(data,"Accounts",platform.AccountId,"Weekly");
@@ -57,6 +68,7 @@ namespace SanBuQi.Bootstrap
                     }
                     if(session.Weekly!=null) _=session.Weekly.Flush();
                 }
+#endif
                 Screen.fullScreen = settings.fullscreen;
                 SceneManager.sceneLoaded += OnSceneLoaded;
 #if UNITY_EDITOR
@@ -69,7 +81,11 @@ namespace SanBuQi.Bootstrap
                     return;
                 }
 #endif
+#if SBQ_RANK_PREVIEW && !SBQ_MENU_PREVIEW
+                SceneManager.LoadScene("Ranks");
+#else
                 SceneManager.LoadScene("Frontend");
+#endif
             }
             catch (Exception error)
             {

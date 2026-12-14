@@ -28,7 +28,7 @@ namespace SanBuQi.Presentation
         private Transform player;
         private Material boardMaterial;
         private float actorShown = 1f;
-        private SpriteRenderer plate;
+        private SpriteRenderer plate, rim;
         private SpriteRenderer pushArrow;
         private SpriteRenderer pushOutline;
         private SpriteRenderer settleMark;
@@ -122,6 +122,17 @@ namespace SanBuQi.Presentation
             boardMaterial = BoardSurface.CreateMaterial(state.map, look, boardTexture);
             if (boardMaterial != null) plate.sharedMaterial = boardMaterial;
 
+            // 装饰边框只适用于现有的 21×21 棋盘。教学和自定义尺寸保留着色器原框。
+            if (width == 21 && height == 21)
+            {
+                var art = MoonArt.Picture("Rim.png");
+                if (art != null)
+                {
+                    rim = Draw("JadeFrame", root, art, Color.clear, 1);
+                    rim.transform.localPosition = center;
+                    rim.transform.localScale = Vector3.one * ((width + 2 + 2 * BoardSurface.Lip) / art.bounds.size.x);
+                }
+            }
             settleMark = Draw("SettleHere", root, Shapes.Frame, DebtColor, 6);
             player = new GameObject("Player").transform;
             player.SetParent(root, false);
@@ -129,7 +140,13 @@ namespace SanBuQi.Presentation
             contact.transform.localScale = new Vector3(.9f, .36f, 1);
             contact.transform.localPosition = new Vector3(.04f, -.18f, 0);
             var lookPiece = PieceLooks.Resolve(appearance);
-            if (!lookPiece.Textured)
+            if (lookPiece.Textured)
+            {
+                Draw("Aura", player, Shapes.Glow, new Color(.56f, 1f, .87f, .50f), 8).transform.localScale = Vector3.one * 1.95f;
+                Draw("Edge", player, Shapes.Disc, new Color(.015f, .065f, .12f, .97f), 9).transform.localScale = Vector3.one * 1.01f;
+                Draw("Highlight", player, Shapes.Ring, new Color(.97f, 1f, .87f, .91f), 10).transform.localScale = Vector3.one * 1.17f;
+            }
+            else
             {
                 Color color = lookPiece.Tint;
                 Draw("Glow", player, Shapes.Glow, new Color(color.r, color.g, color.b, .5f), 8)
@@ -141,7 +158,7 @@ namespace SanBuQi.Presentation
             }
             Vector3 size = lookPiece.Sprite.bounds.size;
             Draw("Body", player, lookPiece.Sprite, lookPiece.Tint, 10).transform.localScale =
-                Vector3.one * (.58f / Mathf.Max(size.x, size.y));
+                Vector3.one * (.76f / Mathf.Max(size.x, size.y));
             pushOutline = Draw("NextPushEdge", player, Shapes.Arrow, ArrowInk, 11);
             pushOutline.transform.localScale = Vector3.one * .64f;
             pushArrow = Draw("NextPush", player, Shapes.Arrow, DebtColor, 12);
@@ -248,7 +265,7 @@ namespace SanBuQi.Presentation
             pushOutline.enabled = armed;
             if (!armed) return;
             Vector3 push = World(GameEngine.Offset(state.position, GameEngine.Opposite(state.queue[0]))) - World(state.position);
-            Vector3 at = push * .62f;
+            Vector3 at = push * .70f;
             Quaternion turn = Quaternion.Euler(0, 0, Mathf.Atan2(push.y, push.x) * Mathf.Rad2Deg - 90);
             pushArrow.transform.localPosition = at;
             pushOutline.transform.localPosition = at;
@@ -292,9 +309,9 @@ namespace SanBuQi.Presentation
                 .transform.localScale = Vector3.one * 2.5f;
             Draw("Glow", marker, Shapes.Glow, new Color(1f, .94f, .72f, .85f), 14)
                 .transform.localScale = Vector3.one * 1.05f;
-            Draw("Core", marker, Shapes.Disc, new Color(1f, .9f, .55f), 15).transform.localScale = Vector3.one * .22f;
+            Draw("Core", marker, Shapes.Disc, new Color(1f, .87f, .43f), 15).transform.localScale = Vector3.one * .32f;
             SpriteRenderer spark = Draw("Spark", marker, Shapes.Disc, new Color(1f, 1f, 1f, .85f), 16);
-            spark.transform.localScale = Vector3.one * .08f;
+            spark.transform.localScale = Vector3.one * .13f;
             spark.transform.localPosition = new Vector3(-.04f, .05f, 0);
             lights.Add(cell, new LightMarker {
                 root = marker, born = animate ? Time.unscaledTime : -1, phase = (cell.x * 7 + cell.y * 13) % 10
@@ -354,6 +371,7 @@ namespace SanBuQi.Presentation
             }
             float pulse = .5f + .5f * Mathf.Sin(now * 6);
             float shown = actorShown;
+            if (rim != null && rim.color.a != shown) rim.color = new Color(1, 1, 1, shown);
             if (pushArrow.enabled)
             {
                 float fade = (.6f + .4f * pulse) * shown;

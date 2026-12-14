@@ -44,7 +44,7 @@ Unity Hub → Open → Unity/ 目录 → 选择编辑器 2022.3.62f3c1
 
 ### 3. 运行测试
 
-在 Unity 里打开 `Window → General → Test Runner`，分别运行 EditMode 和 PlayMode。当前是 58 项 EditMode（含 3 个 TestCase）、8 项 PlayMode。
+在 Unity 里打开 `Window → General → Test Runner`，分别运行 EditMode 和 PlayMode。当前是 65 项 EditMode（含 5 个 TestCase）、8 项 PlayMode。
 
 装有 Unity 2022.3.62f3c1 时，在仓库根目录执行：
 

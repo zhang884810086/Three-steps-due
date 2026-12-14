@@ -32,17 +32,20 @@ namespace SanBuQi.Application
             foreach (GameCommand command in commands)
                 if (command < GameCommand.Up || command > GameCommand.Settle)
                     throw new System.IO.InvalidDataException("回放命令无效。");
-            if (StateAudit.Fingerprint(current) == finalHash) return;
+            string fullHash = StateAudit.Fingerprint(current);
+            if (fullHash == finalHash) return;
             // 旧摘要不含停留、第二排和光点年龄。只在命令能重放出同一份完整状态时接受，避免改坏这些字段仍能通过。
-            if (StateAudit.FingerprintV1(current) == finalHash && ReplayMatchesCurrent()) return;
+            if (StateAudit.FingerprintV1(current) == finalHash &&
+                (ReplayMatchesCurrent(fullHash, false) || (MayUseLegacyLightSpawn && ReplayMatchesCurrent(fullHash, true)))) return;
             throw new System.IO.InvalidDataException("对局校验失败。");
         }
 
-        private bool ReplayMatchesCurrent()
+        internal bool MayUseLegacyLightSpawn => initial.rules.lightStay == 0 && initial.lights.Count > 0 &&
+            (initial.lightAge == null || initial.lightAge.Count == 0);
+
+        private bool ReplayMatchesCurrent(string fullHash, bool legacy)
         {
             GameState state = initial.Copy();
-            bool legacy = state.rules.lightStay == 0 && state.lights.Count > 0 &&
-                (state.lightAge == null || state.lightAge.Count == 0);
             foreach (GameCommand command in commands)
             {
                 StepResult result = legacy
@@ -51,7 +54,10 @@ namespace SanBuQi.Application
                 if (!result.Accepted) return false;
                 state = result.State;
             }
-            return StateAudit.Fingerprint(state) == StateAudit.Fingerprint(current);
+            // 早期标准局两端都没有年龄字段。重放时刷新光点会生成零值，只在比较副本中移除。
+            if (MayUseLegacyLightSpawn && (current.lightAge == null || current.lightAge.Count == 0))
+                state.lightAge.Clear();
+            return StateAudit.Fingerprint(state) == fullHash;
         }
     }
 

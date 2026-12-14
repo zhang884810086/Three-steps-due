@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using SanBuQi.Core;
 
 namespace SanBuQi.Application
@@ -17,6 +18,8 @@ namespace SanBuQi.Application
         private TutorialLesson tutorial;
         private GameState state;
         private bool presenting;
+        private Task pendingSave;
+        public bool SavingStep => pendingSave != null && !pendingSave.IsCompleted;
         private int replayIndex;
         private bool windowRecorded;
         private bool rankRequest;
@@ -101,6 +104,7 @@ namespace SanBuQi.Application
 
         public void StartTutorial(TutorialPart part)
         {
+            FinishPendingSave();
             var lesson = new TutorialLesson(part);
             state = lesson.Prepare();
             tutorial = lesson;
@@ -110,9 +114,10 @@ namespace SanBuQi.Application
 
         private void Start(MapDefinition map, Rules selected, ulong seed, string weeklyToken=null, long weeklyEnds=0)
         {
+            FinishPendingSave();
             state = GameEngine.CreateGame(map, selected, seed);
             run = new RunRecord { weeklyToken=weeklyToken, weeklyEnds=weeklyEnds, runId = Guid.NewGuid().ToString("N"), initial = state.Copy(),
-                current = state.Copy(), finalHash = StateAudit.Fingerprint(state) };
+                current = state, finalHash = StateAudit.Fingerprint(state) };
             ClearReplay(); tutorial = null; presenting = false; Notice = ""; Mode = SessionMode.Playing; HasRun = true;
             windowRecorded = false;
             RankNotes.Clear();
@@ -121,6 +126,7 @@ namespace SanBuQi.Application
 
         public void ContinueGame()
         {
+            FinishPendingSave();
             RunRecord loaded = repository.LoadRun();
             loaded.Validate();
             if (loaded.current.dead) throw new InvalidOperationException("上一局已经结束了，请开一局新的。");
@@ -131,7 +137,9 @@ namespace SanBuQi.Application
             OfferAchievements();
         }
 
-        public StepResult Submit(GameCommand command)
+        public StepResult Submit(GameCommand command) => Submit(command, saveDuringPresentation: false);
+
+        public StepResult Submit(GameCommand command, bool saveDuringPresentation)
         {
             if (!CanAcceptInput) return null;
             if (tutorial != null) return SubmitTutorial(command);
@@ -140,9 +148,16 @@ namespace SanBuQi.Application
             Notice = "";
             state = result.State.Copy();
             run.commands.Add(command);
-            run.current = state.Copy(); run.finalHash = StateAudit.Fingerprint(state);
+            // 引擎每步返回新对象，外部拿到的 StepResult 与会话状态隔离。
+            run.current = state; run.finalHash = StateAudit.Fingerprint(state);
             presenting = true;
-            PersistRun();
+            if (saveDuringPresentation && !state.dead && state.steps != Rankings.Window)
+            {
+                // 只让后台线程接触独立快照。输入解锁前等待这一份写完，不排队也不跳步。
+                RunRecord snapshot = run.Copy();
+                pendingSave = Task.Run(() => repository.SaveRun(snapshot));
+            }
+            else PersistRun();
             OfferAchievements();
             if (state.dead)
             {
@@ -166,10 +181,23 @@ namespace SanBuQi.Application
             return result;
         }
 
-        public void CompletePresentation() => presenting = false;
+        private void FinishPendingSave()
+        {
+            Task save = pendingSave;
+            if (save == null) return;
+            pendingSave = null;
+            TryPersist(() => save.GetAwaiter().GetResult());
+        }
+
+        public void CompletePresentation()
+        {
+            FinishPendingSave();
+            presenting = false;
+        }
 
         public void Pause()
         {
+            FinishPendingSave();
             bool tutorialResult = tutorial != null && Mode == SessionMode.Finished;
             if (Mode != SessionMode.Playing && Mode != SessionMode.Replay && Mode != SessionMode.ReplayFinished && !tutorialResult) return;
             resumeMode = Mode; Mode = SessionMode.Paused;
@@ -179,7 +207,8 @@ namespace SanBuQi.Application
 
         public void ReturnToMenu()
         {
-            if (run != null && replay == null) PersistRun();
+            FinishPendingSave();
+            if (Mode != SessionMode.Menu && run != null && replay == null) PersistRun();
             ClearReplay();
             tutorial = null;
             replayIndex = 0;
@@ -238,6 +267,7 @@ namespace SanBuQi.Application
 
         private void BeginReplay(RunRecord record, ReplayOrigin origin)
         {
+            FinishPendingSave();
             ClearReplay();
             tutorial = null;
             replay = record;
@@ -271,7 +301,7 @@ namespace SanBuQi.Application
 
         public void NoteRankStatus()
         {
-            if (platform == null || !platform.RankOnline || string.IsNullOrEmpty(RankMapId)) { RankStatus = ""; return; }
+            if (platform == null || !platform.RankOnline || string.IsNullOrEmpty(RankMapId)) { RankStatus = "本机成绩"; return; }
             if (rankRequest) { RankStatus = "正在向 Steam 更新"; return; }
             PublicBoardCache cache = FindCache(RankKey());
             RankStatus = StatusText(cache == null ? 0 : cache.fetchedAt);
@@ -279,7 +309,7 @@ namespace SanBuQi.Application
 
         public void RefreshPublicRanks(Action changed)
         {
-            if (platform == null || !platform.RankOnline || string.IsNullOrEmpty(RankMapId)) { RankStatus = ""; return; }
+            if (platform == null || !platform.RankOnline || string.IsNullOrEmpty(RankMapId)) { RankStatus = "本机成绩"; return; }
             string key = RankKey();
             PublicBoardCache cache = FindCache(key);
             long fetched = cache == null ? 0 : cache.fetchedAt;
@@ -366,30 +396,28 @@ namespace SanBuQi.Application
 
         private void PersistRun() => TryPersist(() => {
             repository.SaveRun(run.Copy());
-            if (!Rankings.IsRanked(run.current))
+            if (run.current.dead) SaveFinishedScore(run);
+            if (!Rankings.IsRanked(run.current)) return;
+            // 榜单内含完整回放，只在需要结算时读取。
+            if (!run.current.dead)
             {
-                if (run.current.dead) SaveFinishedScore(run);
+                if (run.current.steps != Rankings.Window || windowRecorded) return;
+                LeaderboardFile window = repository.LoadLeaderboard();
+                int windowRank = Rankings.SubmitWindow(window, run);
+                if (windowRank > 0)
+                {
+                    repository.SaveLeaderboard(window);
+                    RankNotes.Add("1000 步以内 第 " + windowRank + " 名");
+                }
+                windowRecorded = true;
+                if (windowRank == 1) PublishBest(window, Rankings.WindowBoard);
                 return;
             }
             LeaderboardFile board = repository.LoadLeaderboard();
-            int windowRank = 0;
-            if (run.current.steps == Rankings.Window && !windowRecorded && !run.current.dead)
-            {
-                windowRank = Rankings.SubmitWindow(board, run.Copy());
-                if (windowRank > 0) RankNotes.Add("1000 步以内 第 " + windowRank + " 名");
-            }
-            if (!run.current.dead)
-            {
-                if (run.current.steps >= Rankings.Window) windowRecorded = true;
-                if (windowRank > 0) repository.SaveLeaderboard(board);
-                if (windowRank == 1) PublishBest(board, Rankings.WindowBoard);
-                return;
-            }
-            SaveFinishedScore(run);
-            List<int> ranks = Rankings.SubmitDeath(board, run.Copy());
+            List<int> ranks = Rankings.SubmitDeath(board, run);
             if (ranks.Count > 0 && ranks[0] > 0) RankNotes.Add("分数最高 第 " + ranks[0] + " 名");
             if (ranks.Count > 1 && ranks[1] > 0) RankNotes.Add("生存步数 第 " + ranks[1] + " 名");
-            if (ranks.Count > 2 && ranks[2] > 0 && (run.current.steps != Rankings.Window || windowRank == 0))
+            if (ranks.Count > 2 && ranks[2] > 0)
                 RankNotes.Add("1000 步以内 第 " + ranks[2] + " 名");
             windowRecorded = true;
             repository.SaveLeaderboard(board);
@@ -443,7 +471,7 @@ namespace SanBuQi.Application
 
         private static string StatusText(long fetchedAt)
         {
-            if (fetchedAt <= 0) return "每 30 分钟从 Steam 更新";
+            if (fetchedAt <= 0) return "本机成绩 · 暂无 Steam 榜缓存";
             DateTime local = new DateTime(fetchedAt, DateTimeKind.Utc).ToLocalTime();
             return "每 30 分钟从 Steam 更新，上次 " + local.ToString("HH:mm");
         }

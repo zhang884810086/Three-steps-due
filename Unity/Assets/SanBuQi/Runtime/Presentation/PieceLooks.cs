@@ -18,7 +18,11 @@ namespace SanBuQi.Presentation
                 PieceAppearance.Amethyst => "Amethyst",
                 _ => null
             };
-            if (name == null) return (Shapes.Disc, DefaultColor, false);
+            if (name == null)
+            {
+                var jade = MoonArt.Picture("Jade.png");
+                return jade != null ? (jade, Color.white, true) : (Shapes.Disc, DefaultColor, false);
+            }
 
             int index = (int)appearance;
             Sprite sprite = textures[index];

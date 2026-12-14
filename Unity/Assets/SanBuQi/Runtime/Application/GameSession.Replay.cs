@@ -18,8 +18,7 @@ namespace SanBuQi.Application
         public int? SelectedDamageStep { get; private set; }
         public int ReplayCursor => replayIndex;
         // 早期回放还没有光点停留步数。先验证使用哪套刷新规则，再开始播放。
-        private bool MayUseLegacyLightSpawn => replay.initial.rules.lightStay == 0 &&
-            replay.initial.lights.Count > 0 && replay.initial.lightAge.Count == 0;
+        private bool MayUseLegacyLightSpawn => replay.MayUseLegacyLightSpawn;
         public bool CanOperateReplay => IsReplay && !ReplayInvalid && !(IndexingDamage && MayUseLegacyLightSpawn) &&
             (Mode == SessionMode.Replay || Mode == SessionMode.ReplayFinished);
 

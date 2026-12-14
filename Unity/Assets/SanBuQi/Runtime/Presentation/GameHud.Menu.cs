@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using SanBuQi.Application;
-using SanBuQi.Core;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -13,641 +12,201 @@ namespace SanBuQi.Presentation
     {
         private static Color Floor = new Color(.16f, .27f, .31f);
         private static Color FloorDeep = new Color(.10f, .18f, .215f);
-        private static readonly Color PlayerTint = PieceLooks.DefaultColor;
-        private static readonly Color LightTint = new Color(1f, .80f, .38f);
-
-        private RectTransform menuPiece;
-        private RectTransform menuPieceGlow;
+        private static readonly Color LightTint = new Color(1f, .82f, .45f);
+        private static readonly Color Gold = new Color(1f, .85f, .59f);
+        private static readonly Vector2 Center = Vector2.one * .5f;
         private Image menuPieceBody;
-        private Image menuPieceLegend;
-        private Image menuPushArrow;
-        private float menuStride;
+        private RectTransform samplePawn;
+        private Image sampleLight;
+        private TextMeshProUGUI sampleText;
+        private Image sampleUp, sampleRight, sampleRing;
+        private TextMeshProUGUI sampleBonus;
+        private readonly RectTransform[] sampleArrows = new RectTransform[3];
 
-        private void BuildTitleScreen(int best, Action start, Action resume, Action replay, string replayLine, Action ranks, Action settings, Action help,
-            Action quit, Action tutorial, Action appearance, PieceAppearance pieceAppearance)
+        private Image Art(RectTransform parent, Vector2 anchor, float x, float y, float width, float height, Sprite sprite, Color color)
+        {
+            var image = Icon(parent, anchor, x, y, width, height, sprite, color);
+            image.raycastTarget = false;
+            image.enabled = sprite != null;
+            return image;
+        }
+
+        private void Landscape(float shade)
+        {
+            var landscape = MoonArt.Picture("Night.jpg");
+            var bg = Box(canvasRoot, Center, 0, 0, 1600, 900, Color.white, false);
+            bg.transform.SetAsFirstSibling();
+            bg.raycastTarget = false;
+            if (landscape != null)
+            {
+                bg.sprite = landscape;
+                var fit = bg.gameObject.AddComponent<AspectRatioFitter>();
+                fit.aspectRatio = 16f / 9f;
+                fit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+            }
+            else
+            {
+                bg.sprite = Shapes.Block;
+                bg.material = StarSky.UiMaterial;
+                Stretch(bg.rectTransform);
+            }
+            if (shade <= 0) return;
+            var curtain = Box(canvasRoot, Center, 0, 0, 0, 0, new Color(Night.r, Night.g, Night.b, shade), false);
+            Stretch(curtain.rectTransform);
+            curtain.transform.SetSiblingIndex(1);
+            curtain.raycastTarget = false;
+        }
+
+        public void Menu(int best, Action start, Action resume, Action replay, string replayLine, Action ranks, Action settings, Action help,
+            Action quit, Action tutorial = null, Action appearance = null, PieceAppearance pieceAppearance = PieceAppearance.Default)
         {
             menuActive = true;
-            menuPulses.Clear();
-            menuPhases.Clear();
             SetNavigation(true);
-            Color menuPlate = Color.Lerp(Night, Ink, .18f);
-            Image backdrop = Box(canvasRoot, TopLeft, 0, 0, 0, 0, Color.white, false);
-            backdrop.sprite = Shapes.Block;
-            backdrop.type = Image.Type.Simple;
-            backdrop.material = StarSky.UiMaterial;
-            Stretch(backdrop.rectTransform);
-            backdrop.transform.SetAsFirstSibling();
-            backdrop.raycastTarget = false;
-
-            const float plateX = 80f, plateY = 88f, plateW = 700f, plateH = 724f;
-            const float edge = 80f, column = 480f;
-            menuStage = new GameObject("MenuStage", typeof(RectTransform)).GetComponent<RectTransform>();
-            Place(menuStage, root, TopLeft, plateX, plateY, plateW, plateH);
-            BuildStage(menuStage, menuPlate);
-            SetMenuPiece(pieceAppearance);
-
-            TextMeshProUGUI title = Label(root, TopRight, -edge, plateY + 16, column, 76, UiText.Get("game.title"),
-                64, Ink, TextAlignmentOptions.Left);
-            title.characterSpacing = 0;
-            title.fontStyle = FontStyles.Bold;
-            TextMeshProUGUI intro = Label(root, TopRight, -edge, plateY + 100, column, 72, UiText.Get("menu.intro"),
-                Body, Ink, TextAlignmentOptions.TopLeft);
-            intro.lineSpacing = 16;
-            Label(root, TopRight, -edge, plateY + 180, column, 36, UiText.Format("menu.best", best), Body + 2, Ink, TextAlignmentOptions.Left);
-
-            float y = plateY + 236;
-            Button first = AddButton(root, TopRight, -edge, y, column, 64,
-                UiText.Get(resume != null ? "menu.continue" : "menu.start"), resume ?? start, true);
-            UseSize(first.GetComponentInChildren<TextMeshProUGUI>(), Title);
-            DressMenuButton(first, column, 64, true, Color.Lerp(Accent, Color.white, .55f));
+            Landscape(0);
+            const float x = 98, width = 438;
+            var title = MoonArt.Picture("Title.png");
+            if (title != null)
+                Art(root, TopLeft, x - 8, 68, 424, 149, title, Color.white);
+            else Label(root, TopLeft, x, 64, width, 145, UiText.Get("game.title"), 92, Gold, TextAlignmentOptions.Left);
+            Label(root, TopLeft, x, 230, width + 20, 36, "穿过棋盘，收集光点。", Body, Ink, TextAlignmentOptions.Left);
+            Art(root, TopLeft, x, 280, 24, 24, MoonArt.Symbol(Glyph.Cup), Gold);
+            Label(root, TopLeft, x + 36, 274, width - 36, 34, UiText.Format("menu.best", best), Caption, Gold, TextAlignmentOptions.Left);
+            float y = 339;
+            int count = (resume == null ? 0 : 1) + (replay == null ? 0 : 1) + (tutorial == null ? 0 : 1) +
+                (ranks == null ? 0 : 1) + (appearance == null ? 0 : 1);
+            float step = count >= 5 ? 62 : count == 4 ? 72 : 82;
+            Button Entry(string key, Glyph icon, Action action, bool primary = false)
+            {
+                float h = primary ? 74 : step - 12;
+                var button = AddButton(root, TopLeft, x, y, width, h, UiText.Get(key), action, primary);
+                var rect = (RectTransform)button.transform;
+                var label = button.GetComponentInChildren<TextMeshProUGUI>();
+                label.alignment = TextAlignmentOptions.MidlineLeft;
+                label.margin = new Vector4(82, 0, 32, 0);
+                UseSize(label, primary ? 30 : Body);
+                var tint = primary ? Night : Gold;
+                Art(rect, TopLeft, 29, (h - 28) / 2, 28, 28, MoonArt.Symbol(icon), tint);
+                Art(rect, TopLeft, width - 51, (h - 22) / 2, 22, 22, MoonArt.Symbol(Glyph.Next), primary ? Night : Dim);
+                y += primary ? 92 : step;
+                return button;
+            }
+            var first = Entry(resume == null ? "menu.start" : "menu.continue", Glyph.Play, resume ?? start, true);
             menuDefault = first.gameObject;
             first.Select();
-            y += 80;
-            if (resume != null) y = MenuButton(edge, y, column, 52, UiText.Get("menu.start"), start, false);
-            if (tutorial != null) y = MenuButton(edge, y, column, 52, UiText.Get("tutorial.menu"), tutorial, false);
-            if (replay != null)
-                y = MenuButton(edge, y, column, 52, UiText.Get("menu.replay"), replay, false);
-            if (ranks != null)
-                y = MenuButton(edge, y, column, 52, UiText.Get("menu.ranks"), ranks, false);
-            if (appearance != null)
-                MenuButton(edge, y, column, 52, UiText.Get("menu.appearance"), appearance, false);
+            if (resume != null) Entry("menu.start", Glyph.Play, start);
+            if (tutorial != null) Entry("tutorial.menu", Glyph.Book, tutorial);
+            if (ranks != null) Entry("menu.ranks", Glyph.Cup, ranks);
+            if (appearance != null) Entry("menu.appearance", Glyph.Gem, appearance);
+            if (replay != null) Entry("menu.replay", Glyph.Replay, replay);
 
-            const float small = 148f;
-            float smallY = plateY + plateH - 44f;
-            MenuButton(edge + 2f * (small + 18f), smallY, small, 44, UiText.Get("menu.settings"), settings, false);
-            MenuButton(edge + small + 18f, smallY, small, 44, UiText.Get("menu.help"), help, false);
-            MenuButton(edge, smallY, small, 44, UiText.Get("menu.quit"), quit, false);
-            Label(root, TopRight, -edge, smallY + 52, column, 28, UiText.Get("menu.controls"),
-                Caption + 2, Ink, TextAlignmentOptions.Left);
+            void Utility(int i, string key, Glyph icon, Action action)
+            {
+                Button button = AddButton(root, TopLeft, x + i * 150, 760, 138, 52, UiText.Get(key), action, false);
+                var label = button.GetComponentInChildren<TextMeshProUGUI>();
+                label.margin = new Vector4(31, 0, 0, 0);
+                UseSize(label, Caption);
+                Art((RectTransform)button.transform, TopLeft, 24, 15, 22, 22, MoonArt.Symbol(icon), Dim);
+            }
+            Utility(0, "menu.settings", Glyph.Settings, settings);
+            Utility(1, "menu.help", Glyph.Help, help);
+            Utility(2, "menu.quit", Glyph.Quit, quit);
+            Label(root, TopLeft, x, 833, 484, 30, UiText.Get("menu.controls"), 18, Dim, TextAlignmentOptions.Left);
 
+            menuStage = Place(new GameObject("MoonBoard",typeof(RectTransform)).GetComponent<RectTransform>(), root, TopLeft, 562, 311, 800, 540);
+            Motion.CenterPivot(menuStage);
+            menuStage.localScale = Vector3.one * .96f;
+            BuildStage(pieceAppearance);
             noticePlate.transform.SetAsLastSibling();
             flash.transform.SetAsLastSibling();
         }
 
         public void SetMenuPiece(PieceAppearance appearance)
         {
+            if (menuPieceBody == null) return;
             var look = PieceLooks.Resolve(appearance);
-            menuPieceBody.sprite = menuPieceLegend.sprite = look.Sprite;
-            menuPieceBody.color = menuPieceLegend.color = look.Tint;
-            menuPieceGlow.gameObject.SetActive(!look.Textured);
+            menuPieceBody.sprite = look.Sprite;
+            menuPieceBody.color = look.Tint;
         }
 
-        private Image replayShown;
-        private Image replayIncoming;
-        private Material replayShownMaterial;
-        private Texture2D replayShownCells;
-        private Material replayIncomingMaterial;
-        private Texture2D replayIncomingCells;
-        private RectTransform replayFrame;
-        private RectTransform replayMarker;
-        private Coroutine replayBoardMotion;
-        private Coroutine replayMarkerMotion;
-        private int replayBoardToken;
-        private int replayFocus = -1;
-
-        private ScrollRect rankScroll;
-        private Button[] rankButtons;
-        private float savedRankScroll=1f;
-        public (string,float) RankPosition() {
-            var focus=EventSystem.current?.currentSelectedGameObject;
-            return (focus!=null?focus.name:null,rankScroll!=null?rankScroll.verticalNormalizedPosition:savedRankScroll);
-        }
-        public void RestoreRankPosition(string key,float position) {
-            if(rankScroll==null)return;
-            Canvas.ForceUpdateCanvases();
-            savedRankScroll=position;
-            rankScroll.verticalNormalizedPosition=position;
-            var target=Array.Find(rankButtons,b=>b.name==key);
-            if(target==null && rankButtons.Length>0)target=rankButtons[0];
-            target?.Select();
-        }
-        public void RankKeyboard() {
-            var kb=UnityEngine.InputSystem.Keyboard.current;
-            if(kb==null || rankScroll==null || ModalOpen)return;
-            var focus=EventSystem.current?.currentSelectedGameObject;
-            if(kb.tabKey.wasPressedThisFrame && rankButtons.Length>0) {
-                int current=Array.FindIndex(rankButtons,b=>b.gameObject==focus);
-                int dir=kb.shiftKey.isPressed?-1:1;
-                rankButtons[(current+dir+rankButtons.Length)%rankButtons.Length].Select();
-            }
-            var selected=EventSystem.current?.currentSelectedGameObject;
-            if(selected!=null && selected.transform.IsChildOf(rankScroll.content)) {
-                var r=selected.GetComponent<RectTransform>();
-                float extent=Mathf.Max(0,rankScroll.content.rect.height-rankScroll.viewport.rect.height);
-                float top=-r.anchoredPosition.y;
-                float offset=(1-rankScroll.verticalNormalizedPosition)*extent;
-                if(extent>0 && selected!=lastRankSelection) {
-                    if(top<offset)rankScroll.verticalNormalizedPosition=1-top/extent;
-                    else if(top+r.rect.height>offset+rankScroll.viewport.rect.height)
-                        rankScroll.verticalNormalizedPosition=1-(top+r.rect.height-rankScroll.viewport.rect.height)/extent;
-                }
-            }
-            lastRankSelection=selected;
-        }
-        private GameObject lastRankSelection;
-        public void Ranks(string mode, string mapId, string board, string status, IReadOnlyList<RankMap> maps, IReadOnlyList<RankRow> rows,
-            Action<string> watch, Action<string, string, string> choose, Action back, Action<bool> period=null, bool weekly=false, bool previous=false,
-            WeeklyBoard data=null, MapDefinition mapPreview=null, Action challenge=null, Action history=null, Action rewards=null, Action retry=null)
+        // 绘景采用 7×7 斜投影。棋子、光点和两步轨迹在独立图层上更新。
+        private static Vector2 Tile(int x, int y) => new Vector2(400 + (x - y) * 49, -230 - (x + y - 6) * 26);
+        private void BuildStage(PieceAppearance appearance)
         {
-            menuActive = true;
-            SetNavigation(true);
-            Image backdrop = Box(canvasRoot, TopLeft, 0, 0, 0, 0, Color.white, false);
-            backdrop.sprite = Shapes.Block;
-            backdrop.material = StarSky.UiMaterial;
-            backdrop.type = Image.Type.Simple;
-            Stretch(backdrop.rectTransform);
-            backdrop.transform.SetAsFirstSibling();
-            backdrop.raycastTarget = false;
-
-            RectTransform plate = Panel(root, TopLeft, 48, 36, 420, 828);
-            Image plateImage = plate.GetComponent<Image>();
-            plateImage.sprite = VerticalShade();
-            plateImage.type = Image.Type.Simple;
-            plateImage.color = new Color(.05f, .07f, .11f, .94f);
-            TextMeshProUGUI heading = Label(plate, TopLeft, 28, 24, 360, 48, UiText.Get("menu.ranks"), Headline, Ink, TextAlignmentOptions.Left);
-            heading.fontStyle = FontStyles.Bold;
-            if(period!=null) {
-                RankChoice(plate,28,85,170,44,"本周榜",weekly,()=>period(true));
-                RankChoice(plate,214,85,170,44,"长期榜",!weekly,()=>period(false));
-            }
-            RankChoice(plate, 28, 148, 170, 44, UiText.Get("menu.hard"), mode == "hard", () => choose("hard", mapId, board));
-            RankChoice(plate, 214, 148, 170, 44, UiText.Get("menu.extreme"), mode == "extreme", () => choose("extreme", mapId, board));
-            float mapY = 215f;
-            if(weekly) {
-                Label(plate,TopLeft,28,218,360,44,mapPreview?.name ?? "本周地图",Title,Ink,TextAlignmentOptions.Left);
-                if(mapPreview!=null) {
-                    float tile=Mathf.Min(320f/mapPreview.Width,168f/mapPreview.Height);
-                    for(int y=0;y<mapPreview.Height;y++)
-                        for(int x=0;x<mapPreview.Width;x++)
-                            if(mapPreview.rows[y][x]!='#') Box(plate,TopLeft,34+x*tile,274+y*tile,tile-.4f,tile-.4f,FloorDeep,false).raycastTarget=false;
-                }
-                if(data!=null) Label(plate,TopLeft,28,455,364,42,DateTimeOffset.FromUnixTimeSeconds(data.ends).ToOffset(TimeSpan.FromHours(8)).ToString("MM/dd HH:mm")+" 北京时间封榜",Caption,Dim,TextAlignmentOptions.Left);
-                if(!previous && challenge!=null) RankChoice(plate,28,525,364,54,"挑战本周地图",true,challenge);
-                RankChoice(plate,28,600,170,48,previous?"返回本周":"上周结果",previous,history);
-                RankChoice(plate,214,600,170,48,"奖励规则",false,rewards);
-                RankChoice(plate,28,665,364,48,"刷新榜单",false,retry);
-            }
-            if (!weekly && maps != null)
-                for (int i = 0; i < maps.Count; i++)
-                {
-                    RankMap map = maps[i];
-                    string id = map.Id;
-                    RankChoice(plate, 28, mapY, 364, 56, map.Name, map.Id == mapId, () => choose(mode, id, board));
-                    mapY += 68f;
-                }
-            RankChoice(plate, 28, 748, 364, 48, UiText.Get("menu.main"), false, back);
-
-            RectTransform boardPlate = Panel(root, TopLeft, 488, 24, 908, 840);
-            Image boardImage = boardPlate.GetComponent<Image>();
-            boardImage.sprite = VerticalShade();
-            boardImage.type = Image.Type.Simple;
-            boardImage.color = new Color(.05f, .07f, .11f, .92f);
-            string[] boards = { Rankings.Score, Rankings.Steps, Rankings.WindowBoard };
-            string[] labels = { "rank.score", "rank.steps", "rank.window" };
-            if(weekly) Label(boardPlate,TopLeft,28,20,840,48,(previous?"上周最终榜":"本周得分榜")+"  ·  "+(mode=="hard"?"困难":"极限"),Headline,Ink,TextAlignmentOptions.Left);
-            for (int i = 0; !weekly && i < boards.Length; i++)
+            Art(menuStage, TopLeft, 0, 0, 800, 540, MoonArt.Picture("Board.png"), Color.white);
+            var cells = new[] { Tile(1,1), Tile(5,1), Tile(0,4), Tile(2,6), Tile(6,3), Tile(3,3) };
+            for (int i = 0; i < cells.Length; i++)
             {
-                string next = boards[i];
-                RankChoice(boardPlate, 16 + i * 294, 20, 282, 48, UiText.Get(labels[i]), board == next, () => choose(mode, mapId, next));
+                Vector2 cell = cells[i];
+                var anchor = Place(new GameObject("Light", typeof(RectTransform)).GetComponent<RectTransform>(),
+                    menuStage, TopLeft, cell.x, -cell.y, 0, 0);
+                var glow = Art(anchor, Center, 0, 8, 110, 94, Shapes.Glow, Gold);
+                menuPulses.Add(glow);
+                menuPhases.Add(i * .9f);
+                Art(anchor, Center, 0, 8, 32, 32, Shapes.Glow, Amber);
+                Art(anchor, Center, 0, 8, 15, 15, Shapes.Disc, LightTint);
+                var body = Art(anchor, Center, 0, 9, 9, 9, Shapes.Disc, Color.white);
+                if (i == 5) sampleLight = body;
             }
-            float headY = 84f;
-            if (!string.IsNullOrEmpty(status))
+            Image Arrow(Vector2 at, float angle, Color tint)
             {
-                Label(boardPlate, TopLeft, 28, 78, 820, 28, status, Caption, Dim, TextAlignmentOptions.Left);
-                headY = 112f;
+                var a = Art(menuStage, TopLeft, at.x - 16, -at.y - 16, 32, 32, Shapes.Arrow, tint);
+                Motion.CenterPivot(a.rectTransform);
+                a.rectTransform.localRotation = Quaternion.Euler(0, 0, angle);
+                return a;
             }
-            bool named = false;
-            if (rows != null)
-                for (int i = 0; i < rows.Count; i++)
-                    if (!string.IsNullOrEmpty(rows[i].Name)) { named = true; break; }
-            Label(boardPlate, TopLeft, 28, headY, 64, 28, "名次", Caption, Ink, TextAlignmentOptions.Left);
-            if (named) Label(boardPlate, TopLeft, 96, headY, 200, 28, "玩家", Caption, Ink, TextAlignmentOptions.Left);
-            Label(boardPlate, TopLeft, named ? 300 : 104, headY, 180, 28, board == Rankings.Steps ? "步数" : "分数", Caption, Ink, TextAlignmentOptions.Left);
-            Label(boardPlate, TopLeft, named ? 470 : 330, headY, 140, 28, board == Rankings.Steps ? "分数" : "步数", Caption, Ink, TextAlignmentOptions.Left);
-
-            float listHeight = (weekly?667f:756f) - headY;
-            if(weekly && data!=null) {
-                RankRow self=Array.Find(data.rows,r=>r.Self);
-                string summary=self==null?(data.participated?"已参赛 · 暂未进入前 100":"本榜暂无个人成绩"):
-                    $"你  第 {self.Rank} 名   ·   {self.Score} 分";
-                if(previous) {
-                    int sum=0;
-                    foreach(var a in data.awards) {sum+=a.amount;summary+="   "+(a.mode=="hard"?"困难":"极限")+(a.rank>0?$" #{a.rank} +{a.amount}":" 未获奖");}
-                    summary+="   合计 "+sum+" 棋印";
-                } else if(self!=null) {
-                    int r=self.Rank;
-                    summary+="   ·   当前奖励 "+(r==1?20:r<=3?15:r<=10?10:5)+" 棋印";
-                    if(r>1) {
-                        int target=r<=3?1:r<=10?3:10;
-                        summary+=$"   ·   第 {target} 名 {data.rows[target-1].Score} 分";
-                    }
-                }
-                Label(boardPlate,TopLeft,28,752,850,68,summary,Body,Amber,TextAlignmentOptions.Left);
-            }
-            RectTransform scroll = new GameObject("RankScroll", typeof(RectTransform), typeof(ScrollRect), typeof(Image)).GetComponent<RectTransform>();
-            Place(scroll, boardPlate, TopLeft, 16, headY + 36f, 876, listHeight);
-            scroll.GetComponent<Image>().color = Color.clear;
-            scroll.GetComponent<Image>().raycastTarget = true;
-            ScrollRect scroller = scroll.GetComponent<ScrollRect>();
-            rankScroll=scroller;
-            scroller.horizontal = false;
-            scroller.vertical = true;
-            scroller.movementType = ScrollRect.MovementType.Clamped;
-            RectTransform viewport = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(Mask)).GetComponent<RectTransform>();
-            Place(viewport, scroll, TopLeft, 0, 0, 876, listHeight);
-            viewport.GetComponent<Image>().color = Color.white;
-            viewport.GetComponent<Mask>().showMaskGraphic = false;
-            scroller.viewport = viewport;
-            int count = rows == null ? 0 : rows.Count;
-            RectTransform content = new GameObject("Content", typeof(RectTransform)).GetComponent<RectTransform>();
-            Place(content, viewport, TopLeft, 0, 0, 876, Mathf.Max(72f, count * 72f));
-            scroller.content = content;
-            if (count == 0)
-                Label(content, TopLeft, 12, 16, 800, 40, UiText.Get("rank.empty"), Body, Ink, TextAlignmentOptions.Left);
-            for (int i = 0; i < count; i++)
+            sampleUp = Arrow((Tile(2,4) + Tile(2,3)) * .5f, -62, Accent);
+            sampleRight = Arrow((Tile(2,3) + Tile(3,3)) * .5f, -118, Amber);
+            samplePawn = Place(new GameObject("Piece", typeof(RectTransform)).GetComponent<RectTransform>(), menuStage, TopLeft, 0, 0, 0, 0);
+            Art(samplePawn, Center, 0, -3, 97, 40, Shapes.Glow, Color.black);
+            Art(samplePawn, Center, 0, 19, 122, 104, Shapes.Glow, new Color(.35f,1,.81f,.5f));
+            menuPieceBody = Art(samplePawn, Center, 0, 20, 51, 51, Shapes.Disc, Ink);
+            menuPieceBody.preserveAspect = true;
+            SetMenuPiece(appearance);
+            sampleRing = Art(samplePawn, Center, 0, 20, 70, 70, Shapes.Ring, Gold);
+            sampleBonus = Label(samplePawn, Center, 0, 64, 116, 55, "+1", 33, Gold, TextAlignmentOptions.Center);
+            var strip = Panel(root, TopLeft, 660, 795, 604, 76);
+            for (int i=0; i<3; i++)
             {
-                RankRow row = rows[i];
-                string runId = row.RunId;
-                string main = board == Rankings.Steps ? row.Steps + " 步" : row.Score + " 分";
-                string extra = board == Rankings.Steps ? row.Score + " 分" : row.Steps + " 步";
-                Box(content, TopLeft, 8, i * 72f + 68f, 840, 1, new Color(1f, 1f, 1f, .08f), false).raycastTarget = false;
-                bool mine = row.Self || row.Best;
-                Label(content, TopLeft, 12, i * 72f, 64, 64, row.Rank.ToString(), Title, mine ? Amber : Ink, TextAlignmentOptions.MidlineLeft);
-                if (named)
-                {
-                    TextMeshProUGUI name = Label(content, TopLeft, 80, i * 72f, 200, 64, row.Name ?? "", Body, mine ? Amber : Ink, TextAlignmentOptions.MidlineLeft);
-                    name.richText = false;
-                    name.enableWordWrapping = false;
-                    name.overflowMode = TextOverflowModes.Ellipsis;
-                }
-                Label(content, TopLeft, named ? 284 : 88, i * 72f, 170, 64, main, Title, Ink, TextAlignmentOptions.MidlineLeft);
-                Label(content, TopLeft, named ? 454 : 314, i * 72f, 140, 64, extra, Body, Ink, TextAlignmentOptions.MidlineLeft);
-                if (!named && mine)
-                    Label(content, TopLeft, 500, i * 72f, 150, 64, UiText.Get("rank.best"), Body, Amber, TextAlignmentOptions.MidlineLeft);
-                Button detail=AddButton(content,TopLeft,8,i*72f,650,64,"",()=>{
-                    OpenModal("第 "+row.Rank+" 名");
-                    string nickname=(row.Name??"本机成绩").Replace("<","＜");
-                    ModalText(nickname+"    "+row.Score+" 分    "+row.Steps+" 步",80);
-                    if(row.CanWatch)ModalButton("观看回放",()=>watch(runId));
-                    ModalButton("返回榜单",CloseModal,true);
-                },false);
-                detail.name="成绩 "+row.Rank;
-                detail.targetGraphic.color=Color.clear;
-                if (row.CanWatch)
-                    RankChoice(content, 680, i * 72f + 12f, 160, 40, UiText.Get("rank.watch"), false, () => watch(runId));
+                var chip = Box(strip, TopLeft, 16 + i * 54, 15, 46, 46, i == 0 ? Gold : Surface, true);
+                var arrow = Art(chip.rectTransform, Center, 0, 0, 25, 25, Shapes.Arrow, i == 0 ? Night : Dim);
+                sampleArrows[i] = arrow.rectTransform;
             }
-            rankButtons=root.GetComponentsInChildren<Button>();
-            noticePlate.transform.SetAsLastSibling();
-            flash.transform.SetAsLastSibling();
+            sampleText = Label(strip, TopLeft, 196, 0, 404, 76, "", Caption, Ink, TextAlignmentOptions.Left);
+            AnimateSample();
         }
 
-        private void RankChoice(RectTransform parent, float x, float y, float width, float height, string label, bool selected, Action action)
+        private int samplePhase = -1;
+        private float sampleClock;
+        private void AnimateSample()
         {
-            Button button = AddButton(parent, TopLeft, x, y, width, height, label, action, selected);
-            button.name=label;
-            UseSize(button.GetComponentInChildren<TextMeshProUGUI>(), Body);
-            DressMenuButton(button, width, height, selected, selected ? Amber : Accent);
-        }
-
-        public void ReplayLibrary(IReadOnlyList<ReplayPick> picks, Action<int> play, Action<int> remove, Action back)
-        {
-            menuActive = true;
-            SetNavigation(true);
-            ReleaseReplayPlates();
-            replayFocus = -1;
-
-            const float margin = 40f;
-            const float column = 400f;
-            const float rowH = 72f;
-            TextMeshProUGUI title = Label(root, TopLeft, margin, margin, column, 48, UiText.Get("replay.pick"), Headline, Ink, TextAlignmentOptions.Left);
-            title.fontStyle = FontStyles.Bold;
-            TextMeshProUGUI library = Label(root, TopLeft, margin, 96, column, 72, UiText.Get("replay.library"), Body, Ink, TextAlignmentOptions.TopLeft);
-            library.overflowMode = TextOverflowModes.Overflow;
-
-            int count = picks == null ? 0 : picks.Count;
-            RectTransform scroll = new GameObject("ReplayScroll", typeof(RectTransform), typeof(ScrollRect), typeof(Image)).GetComponent<RectTransform>();
-            Place(scroll, root, TopLeft, margin, 184, column, 612);
-            Image scrollImage = scroll.GetComponent<Image>();
-            scrollImage.color = Color.clear;
-            scrollImage.raycastTarget = true;
-            ScrollRect scroller = scroll.GetComponent<ScrollRect>();
-            scroller.horizontal = false;
-            scroller.vertical = true;
-            scroller.movementType = ScrollRect.MovementType.Clamped;
-            scroller.scrollSensitivity = 28f;
-
-            RectTransform viewport = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(Mask)).GetComponent<RectTransform>();
-            Place(viewport, scroll, TopLeft, 0, 0, column, 612);
-            viewport.GetComponent<Image>().color = Color.white;
-            viewport.GetComponent<Mask>().showMaskGraphic = false;
-            scroller.viewport = viewport;
-
-            RectTransform content = new GameObject("Content", typeof(RectTransform)).GetComponent<RectTransform>();
-            Place(content, viewport, TopLeft, 0, 0, column, Mathf.Max(rowH, count * rowH));
-            scroller.content = content;
-
-            replayFrame = new GameObject("ReplayFrame", typeof(RectTransform)).GetComponent<RectTransform>();
-            Place(replayFrame, root, TopLeft, 468, 36, 932, 828);
-            replayShown = MakeReplayPlate(replayFrame);
-            replayIncoming = MakeReplayPlate(replayFrame);
-            replayIncoming.gameObject.SetActive(false);
-            TextMeshProUGUI empty = Label(root, TopLeft, 468, 400, 932, 40, UiText.Get("replay.empty"), Body, Ink, TextAlignmentOptions.Center);
-            empty.gameObject.SetActive(count == 0);
-
-            Button first = null;
-            for (int i = 0; i < count; i++)
+            sampleClock = (sampleClock + Mathf.Min(Time.unscaledDeltaTime, .08f)) % 6.4f;
+            float t = sampleClock;
+            int phase = t < 1.8f ? 0 : t < 3.29f ? 1 : 2;
+            if (samplePhase != phase)
             {
-                ReplayPick pick = picks[i];
-                int index = pick.Index;
-                int row = i;
-                Button rowButton = MakeReplayRow(content, row * rowH, column, rowH, pick, () => play(index), () => remove(index));
-                CanvasGroup group = rowButton.gameObject.AddComponent<CanvasGroup>();
-                float delay = (i < 6 ? i : 6) * .032f;
-                StartCoroutine(FadeReplayRow(group, delay));
-                var signal = rowButton.gameObject.AddComponent<ReplayRowSignal>();
-                signal.Focus = () => FocusReplay(pick.Map, row, false);
-                if (i == 0) first = rowButton;
+                samplePhase = phase;
+                // 向上转弯后，移去已触发的右箭头，队尾新增向下的推力。
+                for (int i = 0; i < sampleArrows.Length; i++)
+                    sampleArrows[i].localRotation = Quaternion.Euler(0, 0, (i - (phase == 2 ? 0 : 1)) * 90);
+                sampleText.text = phase == 0 ? "队列已满，亮箭头指向右侧" :
+                    phase == 1 ? "向上转弯，先走一格" : "再向右推一格，吃到光点";
             }
-            if (count > 0)
+            float up = Motion.Ease((t - 1.8f) / .53f);
+            float push = Motion.Ease((t - 2.9f) / .48f);
+            samplePawn.anchoredPosition = Vector2.Lerp(Tile(2, 4), Tile(2, 3), up) + (Tile(3, 3) - Tile(2, 3)) * push;
+            samplePawn.localScale = Vector3.one * (1 - Motion.Ease((t - 5.92f) / .45f)) * Motion.Ease(t / .33f);
+            float reward = Mathf.Clamp01((t - 3.29f) / 1.1f);
+            sampleRing.enabled = sampleBonus.enabled = reward > 0 && reward < 1;
+            if (sampleBonus.enabled)
             {
-                replayMarker = Place(new GameObject("Marker", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>(),
-                    content, TopLeft, 0, rowH - 2f, column, 2f);
-                DressDivider(replayMarker.GetComponent<Image>(), new Color(.92f, .66f, .32f, 1f));
-                replayMarker.SetAsLastSibling();
+                sampleBonus.rectTransform.anchoredPosition = new Vector2(0, 60 + 52 * Motion.Ease(reward));
+                sampleBonus.alpha = 1 - Motion.Ease((reward - .52f) / .48f);
+                sampleRing.rectTransform.localScale = Vector3.one * (.7f + Motion.Ease(reward * 2));
+                sampleRing.color = new Color(1, .87f, .58f, .85f * (1 - Motion.Ease(reward * 2)));
             }
-
-            Button leave = MakeReplayRow(root, 816, column, 44, null, back, null);
-            TextMeshProUGUI leaveLabel = leave.GetComponentInChildren<TextMeshProUGUI>();
-            leaveLabel.text = UiText.Get("menu.main");
-            leaveLabel.alignment = TextAlignmentOptions.MidlineLeft;
-            if (count == 0) leave.Select();
-            else
-            {
-                FocusReplay(picks[0].Map, 0, true);
-                first.Select();
-            }
-            menuDefault = (count == 0 ? leave : first).gameObject;
-            noticePlate.transform.SetAsLastSibling();
-            flash.transform.SetAsLastSibling();
-        }
-
-        private Button MakeReplayRow(RectTransform parent, float y, float width, float height, ReplayPick pick, Action action, Action remove)
-        {
-            float playWidth = remove == null ? width : width - 96f;
-            Image hit = Box(parent, TopLeft, pick == null ? 40f : 0f, y, playWidth, height, Color.clear, false);
-            hit.sprite = Shapes.Block;
-            hit.color = Color.clear;
-            hit.raycastTarget = true;
-            Button button = hit.gameObject.AddComponent<Button>();
-            button.targetGraphic = hit;
-            button.transition = Selectable.Transition.None;
-            button.navigation = new Navigation { mode = Navigation.Mode.Automatic };
-            button.onClick.AddListener(() => action());
-            button.gameObject.AddComponent<ButtonSpring>();
-            if (pick != null)
-            {
-                TextMeshProUGUI name = Label(hit.rectTransform, TopLeft, 8, 0, 130, height, pick.MapName, Body, Ink, TextAlignmentOptions.MidlineLeft);
-                name.enableWordWrapping = false;
-                name.overflowMode = TextOverflowModes.Ellipsis;
-                TextMeshProUGUI score = Label(hit.rectTransform, TopLeft, 138, 0, playWidth - 150, height, UiText.Format("replay.row", pick.Score, pick.Steps),
-                    Body, Ink, TextAlignmentOptions.MidlineRight);
-                score.enableWordWrapping = false;
-                score.overflowMode = TextOverflowModes.Ellipsis;
-                DressDivider(Box(hit.rectTransform, TopLeft, 0, height - 2f, playWidth, 2f, Color.white, false), new Color(Ink.r, Ink.g, Ink.b, .28f));
-                if (remove != null)
-                {
-                    Image erase = Box(parent, TopLeft, width - 88f, y + 16f, 80f, height - 32f, Color.clear, false);
-                    erase.sprite = Shapes.Block;
-                    erase.color = Color.clear;
-                    Button drop = erase.gameObject.AddComponent<Button>();
-                    drop.targetGraphic = erase;
-                    drop.transition = Selectable.Transition.None;
-                    drop.navigation = new Navigation { mode = Navigation.Mode.Automatic };
-                    drop.onClick.AddListener(() => remove());
-                    drop.gameObject.AddComponent<ButtonSpring>();
-                    Label(erase.rectTransform, TopLeft, 0, 0, 80f, height - 32f, UiText.Get("replay.delete"), Body, Ink, TextAlignmentOptions.Center);
-                }
-            }
-            else
-            {
-                DressDivider(Box(hit.rectTransform, TopLeft, 0, 0, width, 2f, Color.white, false), new Color(Ink.r, Ink.g, Ink.b, .28f));
-                Label(hit.rectTransform, TopLeft, 8, 0, width - 16, height, "", Body, Ink, TextAlignmentOptions.MidlineLeft);
-            }
-            return button;
-        }
-
-        private static void DressDivider(Image line, Color color)
-        {
-            Sprite divider = UiSprites.Get("elements", "divider");
-            if (divider != null) line.sprite = divider;
-            line.type = Image.Type.Simple;
-            line.color = color;
-            line.raycastTarget = false;
-        }
-
-        private Image MakeReplayPlate(RectTransform parent)
-        {
-            Image image = new GameObject("Plate", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image)).GetComponent<Image>();
-            image.rectTransform.SetParent(parent, false);
-            Stretch(image.rectTransform);
-            image.sprite = Shapes.Block;
-            image.type = Image.Type.Simple;
-            image.color = Color.white;
-            image.raycastTarget = false;
-            image.gameObject.SetActive(false);
-            return image;
-        }
-
-        private void FocusReplay(MapDefinition map, int row, bool instant)
-        {
-            if (row == replayFocus) return;
-            bool first = replayFocus < 0;
-            replayFocus = row;
-            MoveReplayMarker(row, instant || first);
-            ShowReplayBoard(map, first);
-        }
-
-        private void MoveReplayMarker(int row, bool instant)
-        {
-            if (replayMarker == null) return;
-            float target = -((row + 1) * 72f - 2f);
-            if (replayMarkerMotion != null) StopCoroutine(replayMarkerMotion);
-            if (instant)
-            {
-                replayMarker.anchoredPosition = new Vector2(0f, target);
-                return;
-            }
-            replayMarkerMotion = StartCoroutine(GlideReplayMarker(target));
-        }
-
-        private IEnumerator GlideReplayMarker(float target)
-        {
-            float from = replayMarker.anchoredPosition.y;
-            float start = Time.unscaledTime;
-            const float duration = .16f;
-            while (Time.unscaledTime - start < duration)
-            {
-                if (replayMarker == null) yield break;
-                float t = Motion.Ease((Time.unscaledTime - start) / duration);
-                replayMarker.anchoredPosition = new Vector2(0f, Mathf.Lerp(from, target, t));
-                yield return null;
-            }
-            if (replayMarker != null) replayMarker.anchoredPosition = new Vector2(0f, target);
-        }
-
-        private void ShowReplayBoard(MapDefinition map, bool scan)
-        {
-            if (map == null || replayShown == null || replayFrame == null) return;
-            FitReplayFrame(map);
-            int token = ++replayBoardToken;
-            if (replayBoardMotion != null) StopCoroutine(replayBoardMotion);
-            if (replayIncomingMaterial != null) SettleIncomingPlate();
-            else if (replayShownMaterial != null) replayShownMaterial.SetFloat("_Progress", 1f);
-
-            Texture2D cells = new Texture2D(map.Width, map.Height, TextureFormat.RGBA32, false)
-            {
-                name = "SanBuQi.ReplayCells",
-                filterMode = FilterMode.Point,
-                wrapMode = TextureWrapMode.Clamp
-            };
-            BoardSurface.WriteCells(cells, map);
-            Material material = BoardSurface.CreateMaterial(map, MapLook.For(map.id), cells);
-            if (material == null)
-            {
-                Destroy(cells);
-                return;
-            }
-            material.SetFloat("_Mode", 0f);
-            material.SetFloat("_Opacity", 1f);
-
-            if (replayShownMaterial == null)
-            {
-                AssignPlate(replayShown, ref replayShownMaterial, ref replayShownCells, material, cells);
-                replayShown.gameObject.SetActive(true);
-                if (!scan)
-                {
-                    material.SetFloat("_Progress", 1f);
-                    return;
-                }
-                material.SetFloat("_Progress", 0f);
-                replayBoardMotion = StartCoroutine(ScanReplayBoard(material, token));
-                return;
-            }
-
-            material.SetFloat("_Progress", 1f);
-            material.SetFloat("_Opacity", 0f);
-            AssignPlate(replayIncoming, ref replayIncomingMaterial, ref replayIncomingCells, material, cells);
-            replayIncoming.gameObject.SetActive(true);
-            replayBoardMotion = StartCoroutine(CrossfadeReplayBoard(token));
-        }
-
-        private void FitReplayFrame(MapDefinition map)
-        {
-            float unitsW = map.Width + 2f + BoardSurface.Lip * 2f;
-            float unitsH = map.Height + 2f + BoardSurface.Lip * 2f;
-            const float frameW = 932f, frameH = 828f;
-            float width = frameW;
-            float height = width * unitsH / unitsW;
-            if (height > frameH)
-            {
-                height = frameH;
-                width = height * unitsW / unitsH;
-            }
-            Place(replayFrame, root, TopLeft, 468f + (frameW - width) * .5f, 36f + (frameH - height) * .5f, width, height);
-        }
-
-        private IEnumerator ScanReplayBoard(Material material, int token)
-        {
-            float start = Time.unscaledTime;
-            const float duration = .62f;
-            while (Time.unscaledTime - start < duration)
-            {
-                if (token != replayBoardToken || material == null) yield break;
-                float u = Mathf.Clamp01((Time.unscaledTime - start) / duration);
-                float eased = 1f - (1f - u) * (1f - u) * (1f - u);
-                material.SetFloat("_Progress", eased);
-                yield return null;
-            }
-            if (token == replayBoardToken && material != null) material.SetFloat("_Progress", 1f);
-        }
-
-        private IEnumerator CrossfadeReplayBoard(int token)
-        {
-            float start = Time.unscaledTime;
-            const float duration = .18f;
-            while (Time.unscaledTime - start < duration)
-            {
-                if (token != replayBoardToken) yield break;
-                float u = Mathf.Clamp01((Time.unscaledTime - start) / duration);
-                float eased = 1f - (1f - u) * (1f - u) * (1f - u);
-                if (replayIncomingMaterial != null) replayIncomingMaterial.SetFloat("_Opacity", eased);
-                if (replayShownMaterial != null) replayShownMaterial.SetFloat("_Opacity", 1f - eased);
-                yield return null;
-            }
-            if (token != replayBoardToken) yield break;
-            SettleIncomingPlate();
-        }
-
-        private void SettleIncomingPlate()
-        {
-            if (replayIncomingMaterial == null) return;
-            ReleasePlate(ref replayShownMaterial, ref replayShownCells, replayShown);
-            replayShownMaterial = replayIncomingMaterial;
-            replayShownCells = replayIncomingCells;
-            replayIncomingMaterial = null;
-            replayIncomingCells = null;
-            if (replayShown != null)
-            {
-                replayShown.material = replayShownMaterial;
-                replayShown.gameObject.SetActive(true);
-            }
-            if (replayShownMaterial != null) replayShownMaterial.SetFloat("_Opacity", 1f);
-            if (replayIncoming != null)
-            {
-                replayIncoming.material = null;
-                replayIncoming.gameObject.SetActive(false);
-            }
-        }
-
-        private static void AssignPlate(Image image, ref Material slot, ref Texture2D cells, Material material, Texture2D nextCells)
-        {
-            ReleasePlate(ref slot, ref cells, image);
-            slot = material;
-            cells = nextCells;
-            if (image != null) image.material = material;
-        }
-
-        private static void ReleasePlate(ref Material material, ref Texture2D cells, Image image)
-        {
-            if (image != null && material != null && image.material == material) image.material = null;
-            if (material != null) Destroy(material);
-            if (cells != null) Destroy(cells);
-            material = null;
-            cells = null;
-        }
-
-        private void ReleaseReplayPlates()
-        {
-            if (replayBoardMotion != null) StopCoroutine(replayBoardMotion);
-            replayBoardMotion = null;
-            ReleasePlate(ref replayShownMaterial, ref replayShownCells, replayShown);
-            ReleasePlate(ref replayIncomingMaterial, ref replayIncomingCells, replayIncoming);
-        }
-
-        private IEnumerator FadeReplayRow(CanvasGroup group, float delay)
-        {
-            group.alpha = 0f;
-            if (delay > 0f) yield return new WaitForSecondsRealtime(delay);
-            float start = Time.unscaledTime;
-            const float duration = .14f;
-            while (Time.unscaledTime - start < duration)
-            {
-                if (group == null) yield break;
-                float u = Mathf.Clamp01((Time.unscaledTime - start) / duration);
-                group.alpha = 1f - (1f - u) * (1f - u) * (1f - u);
-                yield return null;
-            }
-            if (group != null) group.alpha = 1f;
+            sampleLight.transform.parent.gameObject.SetActive(t < 3.29f);
+            sampleUp.enabled = t < 1.95f;
+            sampleRight.enabled = t < 3.05f;
         }
 
         private static Sprite verticalShade;
@@ -704,270 +263,6 @@ namespace SanBuQi.Presentation
             return tileShade;
         }
 
-        private void BuildStage(RectTransform stage, Color plateColor)
-        {
-            RectTransform plate = Panel(stage, TopLeft, 0, 0, 700, 724);
-            Image plateImage = plate.GetComponent<Image>();
-            plateImage.sprite = VerticalShade();
-            plateImage.type = Image.Type.Simple;
-            plateImage.color = Color.Lerp(plateColor, new Color(.05f, .07f, .11f), .45f);
-            plateImage.raycastTarget = false;
-            Box(stage, TopLeft, 22, 16, 656, 2, new Color(Ink.r, Ink.g, Ink.b, .40f), false).raycastTarget = false;
-            Label(stage, TopLeft, 28, 28, 120, 28, UiText.Get("menu.board"), Body + 2, Ink, TextAlignmentOptions.Left);
-            menuPieceLegend = Legend(stage, 250, Shapes.Disc, PlayerTint, UiText.Get("menu.player"));
-            Legend(stage, 380, Shapes.Disc, LightTint, UiText.Get("menu.light"));
-            Legend(stage, 510, Shapes.Frame, Accent, UiText.Get("menu.corner"));
-            var bits = new List<MapBit>();
-            string[] rows = {
-                "  ######  ",
-                " ######## ",
-                "####L#####",
-                "## P##L ##",
-                "##### C###",
-                " ######## ",
-                "  ######  "
-            };
-            const float cell = 46f;
-            const float gap = 6f;
-            menuStride = cell + gap;
-            float span = rows[0].Length * cell + (rows[0].Length - 1) * gap;
-            float originX = (700f - span) * .5f;
-            float originY = 84f;
-
-            for (int y = 0; y < rows.Length; y++)
-                for (int x = 0; x < rows[y].Length; x++)
-                {
-                    char kind = rows[y][x];
-                    if (kind == ' ') continue;
-                    float left = originX + x * menuStride;
-                    float top = originY + y * menuStride;
-                    bool deep = (x + y) % 2 == 0;
-                    Color tileLight = new Color(.64f, .58f, .50f);
-                    Color tileDark = new Color(.30f, .25f, .20f);
-                    Image tile = Icon(stage, TopLeft, left + 1f, top + 1f, cell - 2f, cell - 2f, TileShade(), deep ? tileDark : tileLight);
-                    tile.type = Image.Type.Simple;
-                    tile.raycastTarget = false;
-                    Track(bits, tile, x, y, true, rows.Length);
-                    if (kind == 'P') Marker(stage, left, top, cell, PlayerTint, true, bits, x, y, true, rows.Length);
-                    else if (kind == 'L') Marker(stage, left, top, cell, LightTint, false, bits, x, y, true, rows.Length);
-                    else if (kind == 'C')
-                    {
-                        Image corner = Icon(stage, TopLeft, left + 5, top + 5, cell - 10, cell - 10, Shapes.Frame, Accent);
-                        corner.raycastTarget = false;
-                        Track(bits, corner, x, y, true, rows.Length);
-                    }
-                }
-
-            float centerX = originX + 3 * menuStride + cell * .5f;
-            float centerY = originY + 2 * menuStride + cell * .5f;
-            PathArrow(stage, centerX, centerY + menuStride * .5f, 0f, PlayerTint, bits, true, rows.Length);
-            menuPushArrow = PathArrow(stage, centerX + menuStride * .5f, centerY, -90f, Amber, bits, true, rows.Length);
-
-            float gridHeight = rows.Length * cell + (rows.Length - 1) * gap;
-            Image line = Box(stage, TopLeft, originX, originY, span, 3, Amber, false);
-            line.raycastTarget = false;
-            menuMapReady = false;
-            StartCoroutine(IntroduceMenuMap(bits, true, line, originY, gridHeight));
-
-            DrawDebt(stage, originX, originY + gridHeight + 28, span);
-        }
-
-        private Image PathArrow(RectTransform stage, float x, float y, float angle, Color tint,
-            List<MapBit> bits, bool reveal, int rows)
-        {
-            Image arrow = Icon(stage, TopLeft, x - 11, y - 11, 22, 22, Shapes.Arrow, tint);
-            arrow.raycastTarget = false;
-            Track(bits, arrow, 3, 3, reveal, rows);
-            arrow.rectTransform.localRotation = Quaternion.Euler(0, 0, angle);
-            return arrow;
-        }
-
-        private Image Legend(RectTransform stage, float x, Sprite sprite, Color color, string caption)
-        {
-            Image icon = Icon(stage, TopLeft, x, 34, 16, 16, sprite, color);
-            icon.raycastTarget = false;
-            icon.preserveAspect = true;
-            Label(stage, TopLeft, x + 22, 26, 120, 32, caption, Body, Ink, TextAlignmentOptions.Left);
-            return icon;
-        }
-
-        private sealed class MapBit
-        {
-            public RectTransform rect;
-            public Vector2 home;
-            public float delay;
-            public float from;
-            public float gate;
-        }
-
-        private void Track(List<MapBit> bits, Image image, int x, int y, bool reveal, int rows)
-        {
-            RectTransform rect = image.rectTransform;
-            Motion.CenterPivot(rect);
-            rect.localScale = Vector3.zero;
-            bits.Add(new MapBit
-            {
-                rect = rect,
-                home = rect.anchoredPosition,
-                delay = (x + y) * .04f,
-                from = reveal ? 0f : (x + y) % 2 == 0 ? -14f : 14f,
-                gate = rows <= 1 ? 0f : y / (rows - 1f) * .72f
-            });
-        }
-
-        // 交错：格子从左右滑入。揭示：一条亮线自上而下扫过。都按时间缓动，不回弹。
-        private IEnumerator IntroduceMenuMap(List<MapBit> bits, bool reveal, Image line, float gridTop, float gridHeight)
-        {
-            yield return null;
-            float start = Time.unscaledTime;
-            const float duration = 1.05f;
-            while (Time.unscaledTime - start < duration)
-            {
-                float elapsed = Time.unscaledTime - start;
-                float sweep = Motion.Ease(elapsed / .8f);
-                if (line != null)
-                {
-                    Vector2 position = line.rectTransform.anchoredPosition;
-                    position.y = -(gridTop + sweep * gridHeight);
-                    line.rectTransform.anchoredPosition = position;
-                    Color color = line.color;
-                    color.a = sweep < .88f ? 1f : 1f - (sweep - .88f) / .12f;
-                    line.color = color;
-                }
-                foreach (MapBit bit in bits)
-                {
-                    if (bit.rect == null) continue;
-                    float local = reveal
-                        ? Mathf.InverseLerp(bit.gate, bit.gate + .28f, sweep)
-                        : Mathf.InverseLerp(bit.delay, bit.delay + .34f, elapsed);
-                    float progress = Motion.Ease(local);
-                    bit.rect.anchoredPosition = bit.home + new Vector2(bit.from * (1f - progress), 0f);
-                    bit.rect.localScale = new Vector3(progress, progress, 1f);
-                }
-                yield return null;
-            }
-            foreach (MapBit bit in bits)
-            {
-                if (bit.rect == null) continue;
-                bit.rect.anchoredPosition = bit.home;
-                bit.rect.localScale = Vector3.one;
-            }
-            if (line != null) Destroy(line.gameObject);
-            menuMapReady = true;
-            if (menuPiece != null) StartCoroutine(PlaySample());
-        }
-
-        private IEnumerator PlaySample()
-        {
-            Vector2 pieceHome = menuPiece.anchoredPosition;
-            Vector2 glowHome = menuPieceGlow.anchoredPosition;
-            Vector2 up = new Vector2(0f, menuStride);
-            Vector2 right = up + new Vector2(menuStride, 0f);
-            yield return MovePiece(pieceHome, glowHome, Vector2.zero, up, .42f);
-            yield return new WaitForSecondsRealtime(.1f);
-            if (menuPushArrow != null) menuPushArrow.color = Color.white;
-            yield return MovePiece(pieceHome, glowHome, up, right, .42f);
-            if (menuPushArrow != null) menuPushArrow.color = Amber;
-        }
-
-        private IEnumerator MovePiece(Vector2 pieceHome, Vector2 glowHome, Vector2 from, Vector2 to, float duration)
-        {
-            float start = Time.unscaledTime;
-            while (Time.unscaledTime - start < duration)
-            {
-                if (menuPiece == null) yield break;
-                float progress = Motion.Ease((Time.unscaledTime - start) / duration);
-                Vector2 delta = Vector2.Lerp(from, to, progress);
-                menuPiece.anchoredPosition = pieceHome + delta;
-                menuPieceGlow.anchoredPosition = glowHome + delta;
-                yield return null;
-            }
-            if (menuPiece == null) yield break;
-            menuPiece.anchoredPosition = pieceHome + to;
-            menuPieceGlow.anchoredPosition = glowHome + to;
-        }
-
-        private void Marker(RectTransform stage, float left, float top, float cell, Color color, bool player,
-            List<MapBit> bits, int x, int y, bool reveal, int rows)
-        {
-            float pad = player ? 8f : 14f;
-            Image glow = Icon(stage, TopLeft, left - 2, top - 2, cell + 4, cell + 4, Shapes.Glow, new Color(color.r, color.g, color.b, .35f));
-            glow.raycastTarget = false;
-            menuPulses.Add(glow);
-            menuPhases.Add(menuPulses.Count * .9f);
-            Track(bits, glow, x, y, reveal, rows);
-            Image body = Icon(stage, TopLeft, left + pad, top + pad, cell - pad * 2, cell - pad * 2, Shapes.Disc, color);
-            body.raycastTarget = false;
-            Track(bits, body, x, y, reveal, rows);
-            if (!player) return;
-            body.preserveAspect = true;
-            menuPieceBody = body;
-            menuPiece = body.rectTransform;
-            menuPieceGlow = glow.rectTransform;
-        }
-
-        private void DrawDebt(RectTransform stage, float x, float y, float width)
-        {
-            Label(stage, TopLeft, x, y, width, 32, UiText.Get("menu.push"), Body + 1, Ink, TextAlignmentOptions.Left);
-            float[] turns = { -90f, 0f, 90f };
-            const float chip = 46f;
-            float chipTop = y + 36;
-            for (int i = 0; i < turns.Length; i++)
-            {
-                Image plate = Icon(stage, TopLeft, x + i * 56, chipTop, chip, chip, Shapes.Panel, i == 0 ? Amber : Surface);
-                plate.raycastTarget = false;
-                Image arrow = Icon(plate.rectTransform, Vector2.one * .5f, 0, 0, 26, 26, Shapes.Arrow, i == 0 ? Night : Ink);
-                arrow.rectTransform.localEulerAngles = new Vector3(0, 0, turns[i]);
-                arrow.raycastTarget = false;
-            }
-            TextMeshProUGUI copy = Label(stage, TopLeft, x, chipTop + chip + 12, width, 56, UiText.Get("menu.pushBody"), Body, Ink, TextAlignmentOptions.TopLeft);
-            copy.lineSpacing = 12;
-        }
-
-        private float MenuButton(float edge, float y, float width, float height, string label, Action action, bool primary)
-        {
-            Button button = AddButton(root, TopRight, -edge, y, width, height, label, action, primary);
-            TextMeshProUGUI text = button.GetComponentInChildren<TextMeshProUGUI>();
-            UseSize(text, primary ? Title : Body);
-            text.alignment = TextAlignmentOptions.Center;
-            DressMenuButton(button, width, height, primary, primary ? Color.Lerp(Accent, Color.white, .55f) : Accent);
-            return y + height + SpSm;
-        }
-
-        private void DressMenuButton(Button button, float width, float height, bool primary, Color rim)
-        {
-            Color face = primary ? Accent : Color.Lerp(Surface, Ink, .22f);
-            Tint(button, face);
-            if (button.targetGraphic != null)
-                button.targetGraphic.CrossFadeColor(face, 0f, true, true);
-            RectTransform rect = (RectTransform)button.transform;
-            var kept = new List<Transform>();
-            for (int i = 0; i < rect.childCount; i++) kept.Add(rect.GetChild(i));
-
-            float top = Mathf.Min(8f, height * .18f);
-            float bottom = Mathf.Min(8f, height * .18f);
-            Color lit = Color.Lerp(face, Color.white, primary ? .30f : .16f);
-            Color shade = Color.Lerp(face, Color.black, .30f);
-            Color ledge = Color.Lerp(face, Color.black, .55f);
-            Image cap = Box(rect, TopLeft, 0f, 0f, width, top, lit, false);
-            cap.raycastTarget = false;
-            Image foot = Box(rect, TopLeft, 0f, height - bottom, width, bottom, shade, false);
-            foot.raycastTarget = false;
-            Image thickness = Box(rect, TopLeft, 0f, height, width, 4f, ledge, false);
-            thickness.raycastTarget = false;
-            Image catchLight = Box(rect, TopLeft, 6f, 2f, width - 12f, 2f, new Color(1f, 1f, 1f, .38f), false);
-            catchLight.raycastTarget = false;
-            const float mark = 4f;
-            Box(rect, TopLeft, 2f, 2f, mark, mark, rim, false).raycastTarget = false;
-            Box(rect, TopLeft, width - 2f - mark, 2f, mark, mark, rim, false).raycastTarget = false;
-            Box(rect, TopLeft, 2f, height - 2f - mark, mark, mark, rim, false).raycastTarget = false;
-            Box(rect, TopLeft, width - 2f - mark, height - 2f - mark, mark, mark, rim, false).raycastTarget = false;
-
-            for (int i = 0; i < kept.Count; i++) kept[i].SetAsLastSibling();
-            TextMeshProUGUI text = button.GetComponentInChildren<TextMeshProUGUI>();
-            if (text != null) text.color = primary ? Night : Ink;
-        }
-
         private Image Icon(RectTransform parent, Vector2 anchor, float x, float y, float width, float height, Sprite sprite, Color color)
         {
             Image image = Box(parent, anchor, x, y, width, height, color, false);
@@ -989,7 +284,26 @@ namespace SanBuQi.Presentation
 
         public static void Fit(Camera camera)
         {
-            if (camera == null || WorldMaterial == null) return;
+            if (camera == null) return;
+            Sprite landscape = MoonArt.Picture("Night.jpg");
+            if (landscape != null)
+            {
+                var layer = camera.transform.Find("Moonlit");
+                if (layer == null)
+                {
+                    layer = new GameObject("Moonlit", typeof(SpriteRenderer)).transform;
+                    layer.SetParent(camera.transform, false);
+                    var image = layer.GetComponent<SpriteRenderer>();
+                    image.sprite = landscape;
+                    image.sortingOrder = -100;
+                    image.color = new Color(.20f, .25f, .32f);
+                    layer.localPosition = Vector3.forward * 40;
+                }
+                Vector3 size = landscape.bounds.size;
+                layer.localScale = Vector3.one * (2 * camera.orthographicSize * Mathf.Max(1f / size.y, camera.aspect / size.x));
+                return;
+            }
+            if (WorldMaterial == null) return;
             Transform sky = camera.transform.Find("StarSky");
             if (sky == null)
             {

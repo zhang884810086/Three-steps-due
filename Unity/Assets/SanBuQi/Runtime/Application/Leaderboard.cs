@@ -145,10 +145,13 @@ namespace SanBuQi.Application
                 if (better)
                 {
                     if (self >= 0) shown.RemoveAt(self);
-                    shown.Add(new RankRow {
+                    var pending = new RankRow {
                         RunId = mine.RunId, Score = mine.Score, Steps = mine.Steps, CanWatch = mine.CanWatch,
-                        AccountId = accountId, Name = "你", Self = true
-                    });
+                        AccountId = accountId, Name = "你（本机）", Self = true
+                    };
+                    // 同分同步数保留 Steam 的原始顺序，本机成绩放在已确认成绩之后。
+                    int index = shown.FindIndex(row => Compare(EntryOf(pending), EntryOf(row), board) < 0);
+                    shown.Insert(index < 0 ? shown.Count : index, pending);
                 }
                 else
                 {
@@ -158,13 +161,13 @@ namespace SanBuQi.Application
                     shown[self].Self = true;
                     if (string.IsNullOrEmpty(shown[self].Name)) shown[self].Name = "你";
                 }
-                shown.Sort((a, b) => Compare(EntryOf(a), EntryOf(b), board));
             }
+            if (shown.Count > Capacity) shown.RemoveRange(Capacity, shown.Count - Capacity);
             for (int i = 0; i < shown.Count; i++)
             {
                 shown[i].Rank = i + 1;
                 shown[i].Best = false;
-                shown[i].Self = shown[i].AccountId == accountId;
+                shown[i].Self = !string.IsNullOrEmpty(accountId) && shown[i].AccountId == accountId;
             }
             return shown;
         }

@@ -112,7 +112,7 @@ namespace SanBuQi.Editor
 
         private static string RepositoryFile(string name)
         {
-            string path = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", name));
+            string path = Path.GetFullPath(Path.Combine(UnityEngine.Application.dataPath, "..", "..", name));
             if (!File.Exists(path)) throw new BuildFailedException("找不到 " + path);
             return path;
         }

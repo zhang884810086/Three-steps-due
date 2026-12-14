@@ -21,6 +21,7 @@ static class LocalLauncher
             });
             if(server.WaitForExit(900)) throw new IOException("周榜服务启动失败，请确认本机 8731 端口可用。");
             var info=new ProcessStartInfo(Path.Combine(root,"SanBuQi.exe")) {UseShellExecute=false,WorkingDirectory=root};
+            info.EnvironmentVariables["SBQ_WEEKLY_PREVIEW"]="1";
             info.EnvironmentVariables["SBQ_WEEKLY_URL"]="http://127.0.0.1:8731/weekly";
             using(var game=Process.Start(info)) game.WaitForExit();
         } catch(Exception e) { MessageBox.Show(e.Message,"三步棋周榜"); }

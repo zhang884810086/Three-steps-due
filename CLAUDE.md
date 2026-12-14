@@ -73,7 +73,7 @@
 
 同目录还有 `GameRules.cs`（标准、困难、极限）、`Models.cs`、`Pcg32.cs`、`StateAudit.cs`、`MapValidator.cs`。
 
-EditMode 现有 58 项测试（含 3 个 TestCase），PlayMode 8 项。仿真脚本会跑 catalog 中的每张图；文档里的 160 局是早先十张标准图的记录，不是这次 13 张图的重跑。
+EditMode 现有 65 项测试（含 5 个 TestCase），PlayMode 8 项。仿真脚本会跑 catalog 中的每张图；文档里的 160 局是早先十张标准图的记录，不是这次 13 张图的重跑。
 
 ## 常见任务
 
