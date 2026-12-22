@@ -20,11 +20,26 @@ namespace SanBuQi.Presentation
         public static Sprite Tile => GetSpriteOrGenerate("tile", (x, y) => Edge(RoundedBox(x, y, .46f, .09f)));
         public static Sprite BoardCell => GetSpriteOrGenerate("board-cell", (x, y) => Edge(RoundedBox(x, y, .5f, .012f)));
         public static Sprite Frame => GetSpriteOrGenerate("frame", (x, y) => Edge(Mathf.Abs(RoundedBox(x, y, .41f, .09f)) - .035f));
+        public static Sprite Brackets => GetSpriteOrGenerate("brackets", (x, y) =>
+        {
+            float u = Mathf.Abs(x), v = Mathf.Abs(y);
+            return Edge(Mathf.Max(Mathf.Abs(Mathf.Max(u, v) - .412f) - .023f, .25f - Mathf.Min(u, v)));
+        });
+        public static Sprite Pointer => GetSpriteOrGenerate("pointer", (x, y) => PointerEdge(x, y, 0));
+        public static Sprite PointerBorder => GetSpriteOrGenerate("pointer-border", (x, y) => PointerEdge(x, y, .085f));
+        private static float PointerEdge(float x, float y, float inset) =>
+            Edge(Mathf.Max(Mathf.Abs(y - .14f + Mathf.Abs(x) * .9f) - .11f - inset * 1.35f, Mathf.Abs(x) - .33f - inset));
         public static Sprite Disc => GetSpriteOrGenerate("disc", (x, y) => Edge(Mathf.Sqrt(x * x + y * y) - .47f));
+        public static Sprite FineRing => GetSpriteOrGenerate("fine-ring", (x, y) => Edge(Mathf.Abs(Mathf.Sqrt(x * x + y * y) - .455f) - .022f));
         public static Sprite Ring => GetSpriteOrGenerate("ring", (x, y) => Edge(Mathf.Abs(Mathf.Sqrt(x * x + y * y) - .40f) - .045f));
         public static Sprite Glow => GetSpriteOrGenerate("glow", (x, y) => {
             float fade = Mathf.Clamp01(1 - Mathf.Sqrt(x * x + y * y) * 2);
             return fade * fade;
+        });
+        // 两条弯曲的高光相交，尖端平滑淡出。白色底图让不同棋子共用同一份纹理。
+        public static Sprite Glint => GetSpriteOrGenerate("glint", (x, y) => {
+            float distance = Mathf.Sqrt(Mathf.Abs(x)) + Mathf.Sqrt(Mathf.Abs(y));
+            return Mathf.Clamp01((.71f - distance) * 3.8f);
         });
         public static Sprite Arrow => GetSpriteOrGenerate("arrow", ArrowCoverage);
 
@@ -59,8 +74,11 @@ namespace SanBuQi.Presentation
         {
             // 退出播放模式后旧贴图会被销毁，缓存里只剩空引用，这时重新画。
             if (cache.TryGetValue(key, out Sprite sprite) && sprite != null) return sprite;
-            var texture = new Texture2D(Size, Size, TextureFormat.RGBA32, false) {
-                name = "SanBuQi." + key, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp
+            // 小棋子边缘一个屏幕像素覆盖多个纹理像素，直接点采样会出现台阶和闪烁。
+            bool smooth = key is "disc" or "fine-ring" or "pointer" or "pointer-border" or "brackets";
+            var texture = new Texture2D(Size, Size, TextureFormat.RGBA32, smooth) {
+                name = "SanBuQi." + key, filterMode = smooth ? FilterMode.Trilinear : FilterMode.Bilinear,
+                mipMapBias = smooth ? -.35f : 0f, wrapMode = TextureWrapMode.Clamp
             };
             var pixels = new Color32[Size * Size];
             for (int y = 0; y < Size; y++)
@@ -70,7 +88,7 @@ namespace SanBuQi.Presentation
                     pixels[y * Size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(value * 255));
                 }
             texture.SetPixels32(pixels);
-            texture.Apply(false, true);
+            texture.Apply(smooth, true);
             sprite = Sprite.Create(texture, new Rect(0, 0, Size, Size), Vector2.one * .5f, pixelsPerUnit, 0,
                 SpriteMeshType.FullRect, border);
             sprite.name = texture.name;

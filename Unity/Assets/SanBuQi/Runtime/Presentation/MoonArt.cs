@@ -27,9 +27,13 @@ namespace SanBuQi.Presentation
                     {
                         name = name, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear
                     };
-                    if (texture.LoadImage(File.ReadAllBytes(path), true))
+                    bool relic = name == "Relics.png" || name.StartsWith("Relic-", StringComparison.Ordinal);
+                    if (texture.LoadImage(File.ReadAllBytes(path), !relic))
+                    {
+                        if (relic) SharpenRelicMips(texture);
                         sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
                             Vector2.one * .5f, 100, 0, SpriteMeshType.FullRect);
+                    }
                     else UnityEngine.Object.Destroy(texture);
                 }
             }
@@ -37,6 +41,34 @@ namespace SanBuQi.Presentation
             { Debug.LogWarning("绘景读取失败 " + name); }
             pictures[name] = sprite;
             return sprite;
+        }
+
+        // 只在载入时增强缩小层的局部对比。保留原图、透明边缘和色相，不把锐化叠加到下一层。
+        private static void SharpenRelicMips(Texture2D texture)
+        {
+            for (int level = 1; level < texture.mipmapCount; level++)
+            {
+                int w = texture.width >> level, h = texture.height >> level;
+                if (h < 16) break;
+                var src = texture.GetPixels32(level);
+                var dst = (Color32[])src.Clone();
+                float gain = h < 96 ? .76f : h < 320 ? .48f : .30f;
+                for (int y = 1; y < h - 1; y++)
+                for (int x = 1; x < w - 1; x++)
+                {
+                    int i = y * w + x;
+                    var c = src[i];
+                    if (c.a < 245 || src[i-1].a < 220 || src[i+1].a < 220 ||
+                        src[i-w].a < 220 || src[i+w].a < 220) continue;
+                    float mean = .25f * (Luma(src[i-1]) + Luma(src[i+1]) + Luma(src[i-w]) + Luma(src[i+w]));
+                    int d = Mathf.RoundToInt(Mathf.Clamp((Luma(c) - mean) * gain, -32, 32));
+                    dst[i] = new Color32((byte)Mathf.Clamp(c.r+d, 0, 255), (byte)Mathf.Clamp(c.g+d, 0, 255),
+                        (byte)Mathf.Clamp(c.b+d, 0, 255), c.a);
+                }
+                texture.SetPixels32(dst, level);
+            }
+            texture.Apply(false, true);
+            static float Luma(Color32 c) => .299f * c.r + .587f * c.g + .114f * c.b;
         }
 
         public static Sprite Symbol(Glyph glyph)

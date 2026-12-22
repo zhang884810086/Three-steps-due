@@ -124,6 +124,7 @@ namespace SanBuQi.Presentation
 
         private void CloseAppearance()
         {
+            if (hud.CloseInspection()) return;
             hud.CloseAppearance();
             escape = null;
             closedAtFrame = Time.frameCount;

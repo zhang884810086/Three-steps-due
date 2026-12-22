@@ -38,6 +38,39 @@ namespace SanBuQi.Tests
             return new GameSession(new MapCatalog(new[] { OpenMap("a"), OpenMap("b") }, rules), rules, repository, seed);
         }
 
+        [Test] public void PieceSettingsPreserveOldIdsAndAllSevenSelections()
+        {
+            var store = new SettingsRepository(directory);
+            var pieces = new[] { PieceAppearance.Default, PieceAppearance.Jade, PieceAppearance.Chalcedony,
+                PieceAppearance.Amethyst, PieceAppearance.Frost, PieceAppearance.Phoenix, PieceAppearance.MoonDragon };
+            for (int index = 0; index < pieces.Length; index++)
+            {
+                Assert.AreEqual(index, (int)pieces[index]);
+                store.Save(new PlayerSettings { pieceAppearance = pieces[index], uiTheme = "warm" });
+                var saved = store.Load();
+                Assert.AreEqual(pieces[index], saved.pieceAppearance);
+                Assert.AreEqual("warm", saved.uiTheme);
+            }
+            store.Save(new PlayerSettings { pieceAppearance = (PieceAppearance)999 });
+            Assert.AreEqual(PieceAppearance.Default, store.Load().pieceAppearance);
+        }
+
+        [Test] public void ZoomDefaultsToOverviewAndKeepsTheEquippedPiece()
+        {
+            var store = new SettingsRepository(directory);
+            Assert.AreEqual(1, store.Load().boardZoom);
+            var settings = new PlayerSettings { pieceAppearance = PieceAppearance.MoonDragon };
+            Assert.AreEqual(3, PlayerSettings.MaxBoardZoom);
+            foreach (var (level, expected) in new[] { (2, 2), (3, 3), (4, 3), (1, 1), (0, 1), (-1, 1), (5, 1) })
+            {
+                settings.boardZoom = level;
+                store.Save(settings);
+                var loaded = new SettingsRepository(directory).Load();
+                Assert.AreEqual(expected, loaded.boardZoom);
+                Assert.AreEqual(PieceAppearance.MoonDragon, loaded.pieceAppearance);
+            }
+        }
+
         [Test] public void BundleVersionFollowsVersionJson()
         {
             Assert.AreEqual("1.0.0", BundleVersion.FromJson("{\"major\":1,\"minor\":0,\"patch\":0,\"label\":\"release\"}"));

@@ -91,6 +91,9 @@ namespace SanBuQi.Presentation
                     () => Submit(GameCommand.Settle), SaveReplay, CycleSpeed, StepBack, StepForward,
                     session.IsReplay ? (Action)LeaveReplay : null, session.IsReplay ? ReplayReturnLabel : null,
                     () => JumpToDamage(false), () => JumpToDamage(true));
+                if (!session.ActiveTutorial.HasValue)
+                    hud.EnableBoardZoom(settings.boardZoom, settings.pieceAppearance, SaveZoom,
+                        board.Introducing && state.steps == 0);
                 hud.UpdateState(state, bestBefore);
                 if (session.IsReplay)
                 {
@@ -99,7 +102,7 @@ namespace SanBuQi.Presentation
                 }
                 hud.SetSpeed(replaySpeed);
                 hud.SetControls(SettleKey);
-                board.Frame(hud.BoardArea);
+                hud.FrameBoard(board);
                 StarSky.Fit(Camera.main);
                 if (session.ActiveTutorial is TutorialPart lesson)
                 {
@@ -140,7 +143,7 @@ namespace SanBuQi.Presentation
             if (input.PausePressed)
             {
                 if (hud.ModalOpen) escape?.Invoke();
-                else Pause();
+                else if (!hud.CloseSkinView()) Pause();
                 return;
             }
             // 失焦或 Steam 覆盖层会直接把会话暂停，这里补上暂停菜单。
@@ -155,10 +158,17 @@ namespace SanBuQi.Presentation
             if (session.Notice != lastNotice) { lastNotice = session.Notice; hud.SetNotice(lastNotice); }
         }
 
+        private void SaveZoom(int level)
+        {
+            if (settings.boardZoom == level) return;
+            settings.boardZoom = level;
+            TrySave();
+        }
+
         private void LateUpdate()
         {
             if (board == null) return;
-            board.Frame(hud.BoardArea);
+            hud.FrameBoard(board);
             StarSky.Fit(Camera.main);
             hud.LayoutTutorialGuide();
         }
@@ -166,6 +176,7 @@ namespace SanBuQi.Presentation
         private void Submit(GameCommand command)
         {
             if (board == null || hud.ModalOpen || animating || tutorialFading || !session.CanAcceptInput) return;
+            hud.HideSkin();
             board.SkipIntro();
             StepResult result = session.Submit(command, saveDuringPresentation: true);
             bool tutorial = session.ActiveTutorial.HasValue;
@@ -218,7 +229,7 @@ namespace SanBuQi.Presentation
                     }
                     board.PlayerPosition = to;
                 }
-                else if (entry.Kind == EventKind.Collected) { board.Collect(entry.To); feedback.Collect(settings.volume, entry.Value > 1); }
+                else if (entry.Kind == EventKind.Collected) { board.Collect(entry.To); hud.SkinPickup(); feedback.Collect(settings.volume, entry.Value > 1); }
                 else if (entry.Kind == EventKind.Spawned) board.AddLight(entry.To);
                 else if (entry.Kind == EventKind.Settled) feedback.Settle(settings.volume);
                 else if (entry.Kind == EventKind.Damaged)

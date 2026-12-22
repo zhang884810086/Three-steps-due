@@ -151,6 +151,43 @@ namespace SanBuQi.Tests
         }
 
         [UnityTest]
+        public IEnumerator OnlyTheMinimapUsesCompactArt()
+        {
+            var camera = new GameObject("CrestCamera", typeof(Camera));
+            camera.tag = "MainCamera";
+            var rows = new string[21];
+            for (int i = 0; i < rows.Length; i++) rows[i] = new string('.', 21);
+            rows[10] = "..........S..........";
+            var state = GameEngine.CreateGame(new MapDefinition { id = "test", name = "测试", rows = rows }, new Rules(), 1);
+            try
+            {
+                foreach (var piece in new[] { PieceAppearance.Frost, PieceAppearance.Phoenix, PieceAppearance.MoonDragon })
+                {
+                    var board = new GameObject("CrestBoard").AddComponent<BoardView>();
+                    try
+                    {
+                        board.Initialize(state, piece);
+                        var body = board.transform.Find("Root/Player/Body").GetComponent<SpriteRenderer>();
+                        board.Frame(new Rect(0, 0, 240, 240), miniMap: true);
+                        var compact = body.sprite;
+                        Assert.AreEqual("BoardCrests.png", compact.texture.name);
+                        Assert.AreEqual(piece.ToString(), compact.name);
+                        board.Frame(new Rect(0, 0, 600, 600));
+                        Assert.AreEqual("Relic-" + piece + ".png", body.sprite.texture.name);
+                        Assert.GreaterOrEqual(body.sprite.rect.width, 1200);
+                        Assert.AreEqual(body.sprite.rect.width, body.sprite.rect.height);
+                        Assert.AreEqual(compact.bounds.size, body.sprite.bounds.size);
+                        board.Frame(new Rect(0, 0, 300, 300), miniMap: true);
+                        Assert.AreSame(compact, body.sprite);
+                    }
+                    finally { Object.Destroy(board.gameObject); }
+                    yield return null;
+                }
+            }
+            finally { Object.Destroy(camera); }
+        }
+
+        [UnityTest]
         public IEnumerator DialogKeepsFocusInsideAndReturnsToMenuAction()
         {
             var events = new GameObject("UI", typeof(EventSystem), typeof(InputSystemUIInputModule));
@@ -202,7 +239,9 @@ namespace SanBuQi.Tests
                 entry.onClick.Invoke();
                 Assert.IsTrue(presenter.GetComponentInChildren<GameHud>().AppearanceOpen);
                 Assert.IsFalse(entry.gameObject.activeInHierarchy);
-                foreach (var option in new[] { ("appearance.jade", "Jade"), ("appearance.chalcedony", "Chalcedony"), ("appearance.amethyst", "Amethyst") })
+                foreach (var option in new[] { ("appearance.jade", "Jade"), ("appearance.chalcedony", "Chalcedony"),
+                    ("appearance.amethyst", "Amethyst"), ("appearance.frost", "Frost"),
+                    ("appearance.phoenix", "Phoenix"), ("appearance.dragon", "MoonDragon") })
                 {
                     Button card = FindButton(option.Item1);
                     Assert.IsTrue(System.Array.Exists(card.GetComponentsInChildren<Image>(),

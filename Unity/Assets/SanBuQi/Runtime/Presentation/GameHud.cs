@@ -306,6 +306,8 @@ namespace SanBuQi.Presentation
             RefreshTextScale();
             if (noticeUntil > 0 && Time.unscaledTime >= noticeUntil) SetNotice("");
             AnimateScore();
+            ReadBoardWheel();
+            (inspectedArt ?? showcaseArt)?.Tick();
             if (menuStage == null || !menuStage.gameObject.activeInHierarchy || ModalOpen) return;
             AnimateSample();
             for (int i = 0; i < menuPulses.Count; i++)
@@ -416,6 +418,7 @@ namespace SanBuQi.Presentation
 
         private void OnDestroy()
         {
+            ReleaseLens();
             ReleaseReplayPlates();
             ClearBitmapFonts();
         }

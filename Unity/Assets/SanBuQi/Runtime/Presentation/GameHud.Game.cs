@@ -29,7 +29,7 @@ namespace SanBuQi.Presentation
             this.replay = replay;
             BuildGameFrame(state);
 
-            RectTransform stats = Panel(root, TopLeft, Margin, 126, SideWidth, 370);
+            RectTransform stats = Panel(root, TopLeft, Margin, 48, SideWidth, 370);
             Label(stats, TopLeft, SpLg, 21, Column, 30, UiText.Get("hud.room"), Caption, Dim, TextAlignmentOptions.Left);
             mapName = Label(stats, TopLeft, SpLg, 52, Column, 40, "", Title, Ink, TextAlignmentOptions.Left);
             roomDetails = Label(stats, TopLeft, SpLg, 94, Column, 30, "", 20, Accent, TextAlignmentOptions.Left);
@@ -47,7 +47,7 @@ namespace SanBuQi.Presentation
             for (int i = 0; i < comboDots.Length; i++)
                 comboDots[i] = Box(stats, TopLeft, SpLg + i * Column / comboDots.Length, 335, Column / comboDots.Length - 5, 7, Surface, true);
 
-            RectTransform vitals = Panel(root, TopLeft, Margin, 514, SideWidth, 196);
+            RectTransform vitals = Panel(root, TopLeft, Margin, 432, SideWidth, 196);
             Label(vitals, TopLeft, SpLg, 16, Column, 30, UiText.Get("hud.health"), Caption, Dim, TextAlignmentOptions.Left);
             hearts = new Image[Mathf.Min(state.rules.initialHealth, 10)];
             Sprite heart = MoonArt.Symbol(Glyph.Heart) ?? UiSprites.Get("icons", "heart");
@@ -62,7 +62,7 @@ namespace SanBuQi.Presentation
             Box(vitals, TopLeft, SpLg, 156, Column, 8, Surface, true);
             hungerFill = Box(vitals, TopLeft, SpLg, 156, Column, 8, Accent, true);
 
-            RectTransform actions = Panel(root, TopRight, -Margin, 126, SideWidth, replay ? 562 : 335);
+            RectTransform actions = Panel(root, TopRight, -Margin, 464, SideWidth, 388);
             Button pauseButton = AddButton(actions, TopLeft, SpLg, SpLg, Column, 48, UiText.Get(replay ? "replay.pause" : "game.pause"), pause, false);
             if (!replay) Art((RectTransform)pauseButton.transform, TopLeft, 18, 13, 22, 22, MoonArt.Symbol(Glyph.Pause), Gold);
             if (replay)
@@ -73,49 +73,60 @@ namespace SanBuQi.Presentation
             Divider(actions, SpLg, 92, Column);
             if (replay)
             {
-                Button speedButton = AddButton(actions, TopLeft, SpLg, 112, Column, 50, "", speed, false);
+                Button speedButton = AddButton(actions, TopLeft, SpLg, 105, Column, 44, "", speed, false);
                 speedLabel = speedButton.GetComponentInChildren<TextMeshProUGUI>();
-                replayProgress = Label(actions, TopLeft, SpLg, 178, Column, 40, "", 19, Ink, TextAlignmentOptions.TopLeft);
-                replayBackButton = AddButton(actions, TopLeft, SpLg, 228, Column, 44, UiText.Get("replay.back"), stepBack, false);
-                replayForwardButton = AddButton(actions, TopLeft, SpLg, 280, Column, 44, UiText.Get("replay.forward"), stepForward, false);
-                previousDamageButton = AddButton(actions, TopLeft, SpLg, 338, Column, 44, UiText.Get("replay.previousDamage"), previousDamage, false);
-                nextDamageButton = AddButton(actions, TopLeft, SpLg, 390, Column, 44, UiText.Get("replay.nextDamage"), nextDamage, false);
-                replayDamageStatus = Label(actions, TopLeft, SpLg, 442, Column, 32, "", 19, Accent, TextAlignmentOptions.Left);
+                replayProgress = Label(actions, TopLeft, SpLg, 155, Column, 34, "", 19, Ink, TextAlignmentOptions.TopLeft);
+                Button Half(int col, int y, string key, Action action)
+                {
+                    var button = AddButton(actions, TopLeft, 14 + col * 124, y, 116, 44, UiText.Get(key), action, false);
+                    UseSize(button.GetComponentInChildren<TextMeshProUGUI>(), 18);
+                    return button;
+                }
+                replayBackButton = Half(0, 190, "replay.back", stepBack);
+                replayForwardButton = Half(1, 190, "replay.forward", stepForward);
+                previousDamageButton = Half(0, 242, "replay.previousDamage", previousDamage);
+                nextDamageButton = Half(1, 242, "replay.nextDamage", nextDamage);
+                replayDamageStatus = Label(actions, TopLeft, SpLg, 289, Column, 32, "", 19, Accent, TextAlignmentOptions.Left);
                 if (leave != null)
-                    AddButton(actions, TopLeft, SpLg, 478, Column, 44, string.IsNullOrEmpty(leaveLabel) ? UiText.Get("replay.leave") : leaveLabel, leave, false);
+                    AddButton(actions, TopLeft, SpLg, 326, Column, 44, string.IsNullOrEmpty(leaveLabel) ? UiText.Get("replay.leave") : leaveLabel, leave, false);
             }
             else
             {
-                BuildSettleButton(actions, 112, settle);
-                settleHint = Label(actions, TopLeft, SpLg, 175, Column, 70, "", 19, Dim, TextAlignmentOptions.TopLeft);
-                Divider(actions, SpLg, 250, Column);
-                var save = AddButton(actions, TopLeft, SpLg, 266, Column, 48, UiText.Get("replay.save"), saveReplay, false);
+                BuildSettleButton(actions, 124, settle);
+                settleHint = Label(actions, TopLeft, SpLg, 194, Column, 78, "", 19, Dim, TextAlignmentOptions.TopLeft);
+                Divider(actions, SpLg, 290, Column);
+                var save = AddButton(actions, TopLeft, SpLg, 314, Column, 48, UiText.Get("replay.save"), saveReplay, false);
                 Art((RectTransform)save.transform, TopLeft, 18, 13, 22, 22, MoonArt.Symbol(Glyph.Save), Gold);
-                RectTransform legend = Panel(root, TopRight, -Margin, 479, SideWidth, 231);
-                Label(legend, TopLeft, SpLg, 17, Column, 28, UiText.Get("menu.board"), Caption, Dim, TextAlignmentOptions.Left);
-                Divider(legend, SpLg, 63, Column);
-                void Key(int i, Sprite icon, Color color, string caption)
-                {
-                    var symbol = Art(legend, TopLeft, SpLg, 80 + i * 48, 26, 26, icon, color);
-                    var text = Label(legend, TopLeft, SpLg + 42, 77 + i * 48, Column - 42, 30, caption, 20, Ink, TextAlignmentOptions.Left);
-                    if (i == 2)
-                    {
-                        legendPush = symbol;
-                        Motion.CenterPivot(symbol.rectTransform);
-                        pushCaption = text;
-                        legendExtra = Art(legend, TopRight, -SpLg, 80 + i * 48, 26, 26, Shapes.Arrow, Accent);
-                        Motion.CenterPivot(legendExtra.rectTransform);
-                        legendExtra.enabled = false;
-                    }
-                }
-                Key(0, Shapes.Disc, LightTint, "光点    +1 分");
-                Key(1, Shapes.Frame, Accent, "转向标记");
-                Key(2, Shapes.Arrow, Amber, "下次推力方向");
                 keysHint = Label(root, BottomCenter, 0, 10, 800, 32, "", 20, Dim, TextAlignmentOptions.Center);
             }
+            BuildLegend();
             SetControls("空格");
             noticePlate.transform.SetAsLastSibling();
             flash.transform.SetAsLastSibling();
+        }
+
+        private void BuildLegend()
+        {
+            RectTransform legend = Panel(root, TopLeft, Margin, 642, SideWidth, 210);
+            Label(legend, TopLeft, SpLg, 17, Column, 28, UiText.Get("menu.board"), Caption, Dim, TextAlignmentOptions.Left);
+            Divider(legend, SpLg, 63, Column);
+            void Key(int i, Sprite icon, Color color, string caption)
+            {
+                var symbol = Art(legend, TopLeft, SpLg, 75 + i * 43, 26, 26, icon, color);
+                var text = Label(legend, TopLeft, SpLg + 42, 72 + i * 43, Column - 42, 30, caption, 20, Ink, TextAlignmentOptions.Left);
+                if (i == 2)
+                {
+                    legendPush = symbol;
+                    Motion.CenterPivot(symbol.rectTransform);
+                    pushCaption = text;
+                    legendExtra = Art(legend, TopRight, -SpLg, 75 + i * 43, 26, 26, Shapes.Arrow, Accent);
+                    Motion.CenterPivot(legendExtra.rectTransform);
+                    legendExtra.enabled = false;
+                }
+            }
+            Key(0, Shapes.Disc, LightTint, "光点    +1 分");
+            Key(1, Shapes.Frame, Accent, "转向标记");
+            Key(2, Shapes.Arrow, Amber, "下次推力方向");
         }
 
         private void BuildGameFrame(GameState state)

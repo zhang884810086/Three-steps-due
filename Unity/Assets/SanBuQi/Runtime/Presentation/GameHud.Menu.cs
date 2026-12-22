@@ -15,7 +15,7 @@ namespace SanBuQi.Presentation
         private static readonly Color LightTint = new Color(1f, .82f, .45f);
         private static readonly Color Gold = new Color(1f, .85f, .59f);
         private static readonly Vector2 Center = Vector2.one * .5f;
-        private Image menuPieceBody;
+        private Image menuPieceBody, menuPieceGlow;
         private RectTransform samplePawn;
         private Image sampleLight;
         private TextMeshProUGUI sampleText;
@@ -126,6 +126,9 @@ namespace SanBuQi.Presentation
             var look = PieceLooks.Resolve(appearance);
             menuPieceBody.sprite = look.Sprite;
             menuPieceBody.color = look.Tint;
+            var tint = PieceLooks.Accent(appearance);
+            menuPieceGlow.color = new Color(tint.r, tint.g, tint.b, .76f);
+            menuPieceBody.rectTransform.sizeDelta = Vector2.one * (PieceLooks.Tier(appearance) > 0 ? 62 : 51);
         }
 
         // 绘景采用 7×7 斜投影。棋子、光点和两步轨迹在独立图层上更新。
@@ -158,7 +161,7 @@ namespace SanBuQi.Presentation
             sampleRight = Arrow((Tile(2,3) + Tile(3,3)) * .5f, -118, Amber);
             samplePawn = Place(new GameObject("Piece", typeof(RectTransform)).GetComponent<RectTransform>(), menuStage, TopLeft, 0, 0, 0, 0);
             Art(samplePawn, Center, 0, -3, 97, 40, Shapes.Glow, Color.black);
-            Art(samplePawn, Center, 0, 19, 122, 104, Shapes.Glow, new Color(.35f,1,.81f,.5f));
+            menuPieceGlow = Art(samplePawn, Center, 0, 19, 122, 104, Shapes.Glow, new Color(.35f,1,.81f,.5f));
             menuPieceBody = Art(samplePawn, Center, 0, 20, 51, 51, Shapes.Disc, Ink);
             menuPieceBody.preserveAspect = true;
             SetMenuPiece(appearance);

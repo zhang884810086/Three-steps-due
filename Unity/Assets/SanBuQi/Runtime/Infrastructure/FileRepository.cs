@@ -116,6 +116,9 @@ namespace SanBuQi.Infrastructure
         private static void Validate(PlayerSettings settings)
         {
             if (string.IsNullOrEmpty(settings.uiTheme)) settings.uiTheme = "modern-flat";
+            // 旧版保存的 4 倍视角沿用当前最大倍率。
+            if (settings.boardZoom == 4) settings.boardZoom = PlayerSettings.MaxBoardZoom;
+            else if (settings.boardZoom < 1 || settings.boardZoom > PlayerSettings.MaxBoardZoom) settings.boardZoom = 1;
             if (!Enum.IsDefined(typeof(PieceAppearance), settings.pieceAppearance))
                 settings.pieceAppearance = PieceAppearance.Default;
             if (settings.formatVersion != 1 || settings.bindings == null || settings.bindings.Length != 5 ||

@@ -106,11 +106,17 @@ namespace SanBuQi.Application
         }
     }
 
-    public enum PieceAppearance { Default = 0, Jade = 1, Chalcedony = 2, Amethyst = 3 }
+    // 编号写入设置文件。展示顺序由外观页决定，不要重新排列旧编号。
+    public enum PieceAppearance
+    {
+        Default = 0, Jade = 1, Chalcedony = 2, Amethyst = 3,
+        Frost = 4, Phoenix = 5, MoonDragon = 6
+    }
 
     [Serializable]
     public sealed class PlayerSettings
     {
+        public const int MaxBoardZoom = 3;
         public int formatVersion = 1;
         public float volume = 0.5f;
         public float feedback = 0.5f;
@@ -118,6 +124,7 @@ namespace SanBuQi.Application
         public string uiTheme = "modern-flat";
         public bool useSprites = true;
         public PieceAppearance pieceAppearance = PieceAppearance.Default;
+        public int boardZoom = 1;
         public string[] bindings = { "<Keyboard>/w", "<Keyboard>/s", "<Keyboard>/a", "<Keyboard>/d", "<Keyboard>/space" };
     }
 
